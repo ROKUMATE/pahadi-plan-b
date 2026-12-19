@@ -1,4 +1,4 @@
-"""Shared stateful resources (owner: @B): the single table, the bucket, the Telegram secret."""
+"""Shared stateful resources: the single table, the bucket, the two Telegram secrets."""
 
 from aws_cdk import CfnOutput, RemovalPolicy, Stack
 from aws_cdk import aws_dynamodb as dynamodb
@@ -6,11 +6,13 @@ from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
+from shared import config
 from shared.keys import PK_ATTR, SK_ATTR, TTL_ATTR
 
-TELEGRAM_SECRET_NAME = "ppb/telegram-bot-token"
-# AgentStack writes the AgentCore runtime ARN here; Collector/Api stacks read it.
-AGENT_ARN_PARAM = "/ppb/agent-runtime-arn"
+TELEGRAM_SECRET_NAME = config.TELEGRAM_TOKEN_SECRET
+WEBHOOK_SECRET_NAME = config.TELEGRAM_WEBHOOK_SECRET
+# AgentStack writes the AgentCore runtime ARN here; the collector reads it at run time.
+AGENT_ARN_PARAM = config.AGENT_ARN_PARAM
 
 
 class CoreStack(Stack):
@@ -39,7 +41,7 @@ class CoreStack(Stack):
 
         # Created with a random placeholder value. Set the real token once, by hand:
         #   aws secretsmanager put-secret-value --secret-id ppb/telegram-bot-token \
-        #       --secret-string '<token from @BotFather>'
+        #       --secret-string "$TELEGRAM_BOT_TOKEN"
         self.telegram_secret = secretsmanager.Secret(
             self,
             "TelegramBotToken",
@@ -47,6 +49,19 @@ class CoreStack(Stack):
             description="Telegram bot token for Pahadi Plan B (value set manually)",
         )
 
+        # Telegram echoes this in X-Telegram-Bot-Api-Secret-Token on every webhook call
+        # (scripts/set_webhook.py registers it). Telegram allows only A-Z a-z 0-9 _ -.
+        self.webhook_secret = secretsmanager.Secret(
+            self,
+            "TelegramWebhookSecret",
+            secret_name=WEBHOOK_SECRET_NAME,
+            description="Telegram setWebhook secret_token for Pahadi Plan B (generated)",
+            generate_secret_string=secretsmanager.SecretStringGenerator(
+                password_length=48, exclude_punctuation=True, include_space=False
+            ),
+        )
+
         CfnOutput(self, "TableName", value=self.table.table_name)
         CfnOutput(self, "BucketName", value=self.bucket.bucket_name)
         CfnOutput(self, "TelegramSecretName", value=TELEGRAM_SECRET_NAME)
+        CfnOutput(self, "WebhookSecretName", value=WEBHOOK_SECRET_NAME)

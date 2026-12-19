@@ -1,9 +1,36 @@
-"""HTTP API + Telegram webhook + SES sending (owner: @B)."""
+"""HTTP API + Lambda: trips, timeline, replay trigger, Telegram webhook, SES sending."""
 
-from aws_cdk import Stack
+import os
+
+from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
+from aws_cdk import aws_apigatewayv2 as apigwv2
+from aws_cdk import aws_apigatewayv2_integrations as integrations
 from aws_cdk import aws_dynamodb as dynamodb
+from aws_cdk import aws_iam as iam
+from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
 from constructs import Construct
+
+from bundling import python_code
+from shared import config
+from shared.keys import BUCKET_ENV, TABLE_NAME_ENV
+
+ROUTES = [
+    ("/trips", apigwv2.HttpMethod.POST),
+    ("/trips/{trip_id}", apigwv2.HttpMethod.GET),
+    ("/trips/{trip_id}/timeline", apigwv2.HttpMethod.GET),
+    ("/replay", apigwv2.HttpMethod.POST),
+    ("/telegram/webhook", apigwv2.HttpMethod.POST),
+]
+# The routes are unauthenticated (hackathon scope) and /replay spends Bedrock tokens: keep the
+# blast radius small.
+THROTTLE_RATE, THROTTLE_BURST = 5, 10
+
+
+def setting(stack: Stack, context_key: str, env_key: str) -> str:
+    """-c senderEmail=... on the CLI, else the env var, else empty."""
+    return str(stack.node.try_get_context(context_key) or os.environ.get(env_key, "")).strip()
 
 
 class ApiStack(Stack):
@@ -14,16 +41,82 @@ class ApiStack(Stack):
         *,
         table: dynamodb.ITable,
         bucket: s3.IBucket,
+        collector_function: lambda_.IFunction,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
-        self.table = table
-        self.bucket = bucket
+        region, account = self.region, self.account
+        self.table, self.bucket = table, bucket
 
-        # TODO(@B):
-        #  - lambda_.Function, Python 3.12, arm64, handler "api.handler.handler"; asset bundled
-        #    like the collector (shared/ + api/ + api/requirements.txt).
-        #  - apigatewayv2.HttpApi with CORS for the web app; routes as in docs/api.md.
-        #  - Grants: table read/write, secretsmanager:GetSecretValue on
-        #    core_stack.TELEGRAM_SECRET_NAME, ses:SendEmail; PPB_AGENT_ARN env if needed.
-        #  - CfnOutput the API URL (@C's VITE_API_URL) and the Telegram webhook URL.
+        function = lambda_.Function(
+            self,
+            "Function",
+            description="Pahadi Plan B HTTP API and Telegram webhook",
+            runtime=lambda_.Runtime.PYTHON_3_12,
+            architecture=lambda_.Architecture.ARM_64,
+            handler="api.handler.handler",
+            code=python_code(["shared", "api"], "api/requirements.txt"),
+            timeout=Duration.seconds(20),
+            memory_size=256,
+            environment={
+                TABLE_NAME_ENV: table.table_name,
+                BUCKET_ENV: bucket.bucket_name,
+                config.REGION_ENV: config.REGION,
+                "SENDER_EMAIL": setting(self, "senderEmail", "SENDER_EMAIL"),
+                "DEMO_HOTEL_EMAIL": setting(self, "hotelEmail", "DEMO_HOTEL_EMAIL"),
+                "COLLECTOR_FUNCTION": collector_function.function_name,
+            },
+            log_group=logs.LogGroup(
+                self,
+                "Logs",
+                retention=logs.RetentionDays.TWO_WEEKS,
+                removal_policy=RemovalPolicy.DESTROY,
+            ),
+        )
+        table.grant_read_write_data(function)
+        collector_function.grant_invoke(function)
+        function.add_to_role_policy(
+            iam.PolicyStatement(
+                sid="ReadTelegramSecrets",
+                actions=["secretsmanager:GetSecretValue"],
+                resources=[
+                    f"arn:aws:secretsmanager:{region}:{account}:secret:{name}-*"
+                    for name in (config.TELEGRAM_TOKEN_SECRET, config.TELEGRAM_WEBHOOK_SECRET)
+                ],
+            )
+        )
+        function.add_to_role_policy(
+            iam.PolicyStatement(
+                sid="SendHotelEmail",
+                actions=["ses:SendEmail"],  # sesv2 SendEmail
+                resources=[f"arn:aws:ses:{region}:{account}:identity/*"],
+            )
+        )
+
+        api = apigwv2.HttpApi(
+            self,
+            "HttpApi",
+            description="Pahadi Plan B API",
+            cors_preflight=apigwv2.CorsPreflightOptions(
+                allow_origins=["*"],
+                allow_methods=[
+                    apigwv2.CorsHttpMethod.GET,
+                    apigwv2.CorsHttpMethod.POST,
+                    apigwv2.CorsHttpMethod.OPTIONS,
+                ],
+                allow_headers=["content-type"],
+                max_age=Duration.hours(1),
+            ),
+        )
+        integration = integrations.HttpLambdaIntegration("Lambda", function)
+        for path, method in ROUTES:
+            api.add_routes(path=path, methods=[method], integration=integration)
+        stage = api.default_stage.node.default_child  # CfnStage
+        stage.default_route_settings = apigwv2.CfnStage.RouteSettingsProperty(
+            throttling_rate_limit=THROTTLE_RATE, throttling_burst_limit=THROTTLE_BURST
+        )
+
+        self.api = api
+        CfnOutput(self, "ApiUrl", value=api.api_endpoint)
+        CfnOutput(self, "WebhookUrl", value=f"{api.api_endpoint}/telegram/webhook")
+        CfnOutput(self, "FunctionName", value=function.function_name)
