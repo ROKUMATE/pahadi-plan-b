@@ -79,7 +79,9 @@ read that itinerary (...)"}` when the answer is still invalid, `502` when Bedroc
 - A `run` entry is a `RunRecord`: `trigger`, `items_in`, `items_kept`,
   `items_rejected` (`[{title, reason}]`, each at most 80 characters), `articles_opened`,
   `signals_saved`, `bands`, `changed`, `alerted`, `plan_source`, `draft_id`, `models`,
-  `tokens` (`{input, output}`) and `duration_ms`. Its `at` equals the `at` of the decision that
+  `tokens` (`{input, output}`), `duration_ms` and `plan_notes` (up to 4 short lines saying why the
+  model's Plan B was rejected, e.g. "Model plan rejected: named Sissu, which is blocked."; empty
+  when the model's plan passed). Its `at` equals the `at` of the decision that
   run stored. Runs are kept for 7 days.
 - `decisions` and `drafts` (the older shape) are still returned, with the same content.
 - `decisions` are newest first, at most 50.
