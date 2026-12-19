@@ -33,3 +33,6 @@ cdk.context.json
 .DS_Store
 .idea/
 .vscode/
+
+# Personal prompt notes (kept locally, not in the repo)
+prmpts.md
