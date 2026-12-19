@@ -1,40 +1,84 @@
-"""Bedrock AgentCore Runtime entrypoint for the Pahadi Plan B agent (owner: @A).
+"""Bedrock AgentCore Runtime entrypoint for the Pahadi Plan B agent.
 
-Local run (from repo root):  python -m agent.app   → serves POST :8080/invocations, GET /ping
-    curl -s localhost:8080/invocations -H 'content-type: application/json' \\
-         -d @shared/fixtures/new_items.json
+In the cloud, AgentCore calls ``invoke`` with one AgentPayload (from the collector or replay) and
+the pipeline runs against DynamoDB + Telegram. From the repo root:
+
+    python -m agent.app                       # serve POST :8080/invocations, GET /ping (container)
+    python -m agent.app --local --payload shared/fixtures/new_items.json \\
+        [--notify print|telegram] [--browser] [--demo-dates]   # one run against .local/
+
+Env: EXTRACT_MODEL_ID, PLAN_MODEL_ID (see agent/pipeline.py), PPB_REGION, USE_BROWSER (cloud
+default "true"), TELEGRAM_BOT_TOKEN / DEMO_CHAT_ID / DEMO_HOTEL_EMAIL for demos.
 """
 
+import argparse
 import logging
+import os
+from datetime import UTC, datetime
+from pathlib import Path
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 
+from agent import pipeline
+from agent.notify import TelegramNotifier, make_notifier
 from shared.schemas import AgentPayload
+from shared.store import LOCAL_DIR, DynamoStore, LocalStore
 
 logger = logging.getLogger(__name__)
 
 app = BedrockAgentCoreApp()
 
 
+def _store() -> DynamoStore:
+    return DynamoStore.from_env()
+
+
+def _notifier() -> TelegramNotifier:
+    return TelegramNotifier()
+
+
+def _use_browser() -> bool:
+    return os.environ.get("USE_BROWSER", "true").strip().lower() in ("1", "true", "yes")
+
+
 @app.entrypoint
 def invoke(payload: dict) -> dict:
-    """Handle one AgentPayload from the collector (or replay) for a single trip.
-
-    TODO(@A), roughly:
-      1. Load Trip + TripDays (tools.get_trip / tools.get_trip_days).
-      2. Turn ``new_items`` with matched segments into RoadSignals (LLM extraction via Strands,
-         tools.save_signals), then pull recent signals + weather per trip segment.
-      3. Score each segment (agent.scoring.segment_risk) → bands via shared.schemas.band_for.
-      4. Compare with the previous Decision; if any band changed, write alert_text + plan_b,
-         save the Decision, alert on Telegram, and optionally create a PENDING hotel Draft.
-      5. If ``replay`` is true, run the same flow but tag outputs so the demo can be reset.
-    """
+    """Run the pipeline for one AgentPayload; returns the RunReport as JSON."""
     request = AgentPayload.model_validate(payload)
     logger.info(
-        "trip=%s new_items=%d replay=%s", request.trip_id, len(request.new_items), request.replay
+        "trip=%s trigger=%s new_items=%d", request.trip_id, request.trigger, len(request.new_items)
     )
-    return {"status": "todo"}
+    report = pipeline.run(
+        request, _store(), _notifier(), datetime.now(UTC), use_browser=_use_browser()
+    )
+    return report.model_dump(mode="json")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Serve the agent, or run one payload locally.")
+    parser.add_argument("--local", action="store_true", help="run once against .local/ and exit")
+    parser.add_argument("--payload", type=Path, help="AgentPayload JSON file (with --local)")
+    parser.add_argument("--notify", choices=["print", "telegram"], default="print")
+    parser.add_argument("--browser", action="store_true", help="let extraction read articles")
+    parser.add_argument("--demo-dates", action="store_true", help="shift the trip to start today")
+    args = parser.parse_args(argv)
+    if not args.local:
+        app.run()
+        return 0
+    if args.payload is None:
+        parser.error("--local needs --payload <file>")
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    payload = AgentPayload.model_validate_json(args.payload.read_bytes())
+    report = pipeline.run(
+        payload,
+        LocalStore(LOCAL_DIR, demo_dates=args.demo_dates),
+        make_notifier(args.notify),
+        datetime.now(UTC),
+        use_browser=args.browser,
+    )
+    print(pipeline.format_report(report))
+    return 0
 
 
 if __name__ == "__main__":
-    app.run()
+    raise SystemExit(main())

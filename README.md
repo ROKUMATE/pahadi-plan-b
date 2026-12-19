@@ -40,6 +40,39 @@ profile's default region (e.g. `ap-south-1`) never redirects a call or a deploy.
 Local runs use whatever profile you select (`export AWS_PROFILE=...`). Access-key profiles need
 nothing extra; only credentials from `aws login` need `pip install "botocore[crt]"` for Python.
 
+## Agent
+
+The agent (`agent/pipeline.py`) is deterministic orchestration around two small LLM steps.
+
+1. **Extract** turns each feed item into `RoadSignal`s, one Strands structured-output call per
+   item, at most 10 per run.
+2. **Score** uses `scoring.assess_trip` (no LLM).
+3. **Plan** writes the alert and Plan B. It runs only when a band changes to amber or red. Its
+   output is validated, retried once if invalid, and otherwise replaced by a template.
+
+A hotel change request only ever becomes a PENDING `Draft`. Nothing is sent to third parties.
+
+| env                  | default                                  |                                                                        |
+| -------------------- | ---------------------------------------- | ---------------------------------------------------------------------- |
+| `EXTRACT_MODEL_ID`   | `us.amazon.nova-2-lite-v1:0`             | extraction model (Bedrock inference profile)                           |
+| `PLAN_MODEL_ID`      | `us.amazon.nova-pro-v1:0`                | alert / Plan B model                                                   |
+| `USE_BROWSER`        | `true` in the runtime                    | lets extraction read articles that have no summary (AgentCore browser) |
+| `TELEGRAM_BOT_TOKEN` | Secrets Manager `ppb/telegram-bot-token` | bot token                                                              |
+| `DEMO_CHAT_ID`       | the trip's `chat_id`                     | send every alert to this chat                                          |
+| `DEMO_HOTEL_EMAIL`   | `hotel@example.com`                      | `to` of hotel drafts                                                   |
+
+```bash
+python -m agent.app --local --payload shared/fixtures/new_items.json --notify print
+python -m replay.replay --local --demo-dates --notify print       # scripted snow event
+python -m collector.handler --local --demo-dates --invoke-local --notify telegram   # full loop
+```
+
+`--demo-dates` shifts the fixture trip so day 1 is today; local state lives in `.local/`
+(`--reset` on the collector forgets seen items). The IAM identity needs
+`bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the `us.amazon.nova-*`
+inference profiles and on the `amazon.nova-*` foundation models in every US region. For
+`--browser` it also needs `bedrock-agentcore` browser-session access.
+
 ## Imports and packaging
 
 The repo root is the import root, and every import is absolute from it:

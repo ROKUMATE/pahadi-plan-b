@@ -5,6 +5,8 @@ Local runs, from the repo root:
 
     python -m collector.handler --local             # live feeds, .local/state.json, print payloads
     python -m collector.handler --local --offline   # tests/samples "as of" their capture time
+    python -m collector.handler --local --demo-dates --invoke-local --notify print|telegram
+        # the whole loop: collector -> agent pipeline (Bedrock) -> notifier, trip starting today
 """
 
 import argparse
@@ -110,6 +112,36 @@ class PrintInvoker:
         out = self.out or sys.stdout
         print(f"--- AgentPayload for {payload.trip_id} (trigger={payload.trigger}) ---", file=out)
         print(payload.model_dump_json(indent=2), file=out)
+
+
+class LocalInvoker:
+    """Runs the agent pipeline in-process against the same store (the local end-to-end loop).
+
+    The agent is imported lazily: the collector Lambda never ships or imports it.
+    """
+
+    def __init__(
+        self,
+        store: Store,
+        now: datetime,
+        notify: str = "print",
+        use_browser: bool = False,
+        out: TextIO | None = None,
+    ) -> None:
+        self.store, self.now, self.notify, self.use_browser = store, now, notify, use_browser
+        self.out = out
+        self.reports: list[Any] = []
+
+    def __call__(self, payload: AgentPayload) -> None:
+        from agent import pipeline
+        from agent.notify import make_notifier
+
+        report = pipeline.run(
+            payload, self.store, make_notifier(self.notify), self.now, use_browser=self.use_browser
+        )
+        self.reports.append(report)
+        print(pipeline.format_report(report), file=self.out or sys.stdout)
+        print(file=self.out or sys.stdout)
 
 
 class AgentCoreInvoker:
@@ -336,6 +368,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--local", action="store_true", help="LocalStore + PrintInvoker")
     parser.add_argument("--offline", action="store_true", help="use tests/samples, no network")
     parser.add_argument("--reset", action="store_true", help="forget local seen/trigger state")
+    parser.add_argument(
+        "--invoke-local", action="store_true", help="run the agent in-process instead of printing"
+    )
+    parser.add_argument("--notify", choices=["print", "telegram"], default="print")
+    parser.add_argument("--demo-dates", action="store_true", help="shift the trip to start today")
+    parser.add_argument("--browser", action="store_true", help="agent may read articles")
     args = parser.parse_args(argv)
     if not args.local:
         parser.error("only --local is supported from the CLI (Lambda calls handler())")
@@ -344,13 +382,16 @@ def main(argv: list[str] | None = None) -> int:
     root = LOCAL_DIR / "offline" if args.offline else LOCAL_DIR
     if args.reset and (root / "state.json").exists():
         (root / "state.json").unlink()
-    store = LocalStore(root)
+    store = LocalStore(root, demo_dates=args.demo_dates)
     fetcher: Fetcher = live_fetch
     now = datetime.now(UTC)
     if args.offline:
         samples = SampleFetcher()
         fetcher, now = samples, samples.captured_at
-    summary = run_tick(now, store, PrintInvoker(), fetcher)
+    invoker: Invoker = (
+        LocalInvoker(store, now, args.notify, args.browser) if args.invoke_local else PrintInvoker()
+    )
+    summary = run_tick(now, store, invoker, fetcher)
     print(format_summary(summary, "offline samples" if args.offline else "live"))
     return 0
 

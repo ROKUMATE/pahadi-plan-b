@@ -477,11 +477,13 @@ def run(
     now: datetime,
     use_browser: bool = False,
     *,
-    extract: Extractor = extract_item,
-    plan: Planner = plan_alert,
+    extract: Extractor | None = None,
+    plan: Planner | None = None,
 ) -> RunReport:
     """One agent run for one trip. Never raises for a bad item, model or notifier failure: those
     go into ``report.errors``. Nothing is sent to third parties (hotel emails stay drafts)."""
+    extract = extract or extract_item  # looked up at call time, so tests can patch them
+    plan = plan or plan_alert
     started = time.perf_counter()
     report = RunReport(
         trip_id=payload.trip_id, trigger=payload.trigger, items_in=len(payload.new_items)

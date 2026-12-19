@@ -92,3 +92,9 @@ def test_agent_browser_session(mumbai_profile, monkeypatch):
     result = read_article("https://example.com/a")
     assert regions == ["us-east-1"]
     assert "could not be loaded" in str(result)
+
+
+def test_agent_secrets_manager(mumbai_profile):
+    from agent.notify import TelegramNotifier
+
+    assert TelegramNotifier().secrets.meta.region_name == "us-east-1"

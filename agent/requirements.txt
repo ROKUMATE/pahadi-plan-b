@@ -2,5 +2,6 @@ bedrock-agentcore>=1.30,<2
 strands-agents>=1.70,<2
 strands-agents-tools>=0.9,<1
 pydantic>=2.14,<3
+httpx>=0.29,<1  # Telegram sendMessage
 boto3>=1.45,<2
 playwright>=1.50,<2  # read_article drives the AgentCore browser over CDP (no local browser)
