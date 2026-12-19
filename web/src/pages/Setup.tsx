@@ -43,7 +43,7 @@ export function checkDays(days: ParsedDay[]): string | null {
 }
 
 const field =
-  "h-10 w-full rounded-control border border-line-strong bg-night/70 px-3 text-sm text-snow placeholder:text-muted/70 transition-colors focus:border-glacier/60 focus:outline-none focus:ring-2 focus:ring-glacier/20";
+  "h-10 w-full rounded-control border border-line-strong bg-night/70 px-3 text-sm text-snow placeholder:text-muted transition-colors focus:border-glacier/60 focus:outline-none focus:ring-2 focus:ring-glacier/20";
 const label = "mb-1.5 block text-[12px] font-medium text-muted";
 
 function Stepper({ step }: { step: number }) {
@@ -82,7 +82,7 @@ function Stepper({ step }: { step: number }) {
             </span>
             {i < STEPS.length - 1 && (
               <span
-                className={`h-px w-10 ${done ? "bg-glacier/60" : "bg-line-strong"}`}
+                className={`h-px w-6 sm:w-10 ${done ? "bg-glacier/60" : "bg-line-strong"}`}
                 aria-hidden="true"
               />
             )}

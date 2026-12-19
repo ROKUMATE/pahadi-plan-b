@@ -21,7 +21,7 @@ export default function LiveIndicator() {
     );
   }
   return (
-    <span className="inline-flex items-center gap-2 text-[13px] text-snow/90">
+    <span className="inline-flex items-center gap-2 whitespace-nowrap text-[13px] text-snow/90">
       <span
         className="live-dot relative size-2 rounded-full bg-glacier shadow-[0_0_10px_#7dd3fc]"
         aria-hidden="true"

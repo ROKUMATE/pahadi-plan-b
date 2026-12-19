@@ -18,7 +18,7 @@ import Timeline from "../components/Timeline";
 import Toast from "../components/Toast";
 import TripMap from "../components/TripMap";
 import { Button, Card, LinkButton, Pill, Skeleton } from "../components/ui";
-import { BAND_COLOR, BAND_LABEL, bandCounts } from "../lib/bands";
+import { BAND_COLOR, BAND_LABEL, BAND_TEXT, bandCounts } from "../lib/bands";
 import { SEGMENTS } from "../lib/corridor";
 import { buildFeed, latestRunAt } from "../lib/feed";
 import { fmtDay } from "../lib/format";
@@ -70,7 +70,7 @@ function StatStrip({
             <span className="text-[13px] text-muted">{BAND_LABEL[band]}</span>
             <span
               className="ml-auto font-mono text-[18px] font-medium tabular"
-              style={{ color: n > 0 ? BAND_COLOR[band] : undefined }}
+              style={{ color: n > 0 ? BAND_TEXT[band] : undefined }}
             >
               {n}
             </span>
@@ -79,8 +79,11 @@ function StatStrip({
       })}
       <Card className="flex items-center gap-3 px-3.5 py-2">
         <Clock size={16} className="text-glacier" aria-hidden="true" />
-        <span className="text-[13px] text-muted">Last checked</span>
-        <span className="ml-auto text-right text-[13px] font-medium text-snow">
+        <span className="whitespace-nowrap text-[13px] text-muted">
+          <span className="sm:hidden">Checked</span>
+          <span className="hidden sm:inline">Last checked</span>
+        </span>
+        <span className="ml-auto whitespace-nowrap text-right text-[13px] font-medium text-snow">
           <LastChecked at={lastAt} />
           {unscored > 0 && decision && (
             <span className="sr-only">, {unscored} segments not scored</span>
@@ -317,7 +320,7 @@ export default function Dashboard() {
     <div className="mx-auto flex h-full max-w-[1280px] flex-col gap-3 px-5 py-4">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <h1 className="truncate font-display text-[30px] leading-none tracking-[-0.01em]">
+          <h1 className="font-display text-[30px] leading-[1.05] tracking-[-0.01em] lg:truncate lg:leading-none">
             {trip.label}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2.5 text-[13px] text-muted">
@@ -331,9 +334,9 @@ export default function Dashboard() {
             {MOCK && <Pill className="text-watch">Demo data</Pill>}
           </div>
         </div>
-        <div className="flex items-center gap-5">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <LiveIndicator />
-          <div className="flex flex-col items-end gap-1">
+          <div className="flex flex-col items-start gap-1 sm:items-end">
             <Button onClick={() => void startReplay()} disabled={!!replay}>
               <RotateCcw
                 size={14}
@@ -397,7 +400,11 @@ export default function Dashboard() {
               Telegram preview
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 [scrollbar-color:rgb(148_163_184/0.25)_transparent] [scrollbar-width:thin]">
+          <div
+            tabIndex={0}
+            aria-labelledby="activity-h"
+            className="min-h-0 flex-1 overflow-y-auto rounded-card overscroll-contain pr-1 [scrollbar-color:rgb(148_163_184/0.25)_transparent] [scrollbar-width:thin]"
+          >
             {preview ? (
               <TelegramPreview
                 trip={trip}

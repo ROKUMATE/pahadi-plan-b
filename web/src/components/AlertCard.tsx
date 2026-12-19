@@ -16,7 +16,7 @@ export default function AlertCard({
   className?: string;
 }) {
   const accent = severity === "blocked" ? "border-blocked" : "border-watch";
-  const iconColor = severity === "blocked" ? "text-blocked" : "text-watch";
+  const iconColor = severity === "blocked" ? "text-[#fb7185]" : "text-watch";
   return (
     <div
       className={`rounded-card border border-line bg-raised ${glow ? "shadow-alert" : "shadow-card"} ${className}`}

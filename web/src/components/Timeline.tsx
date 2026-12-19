@@ -164,7 +164,7 @@ function Stepper({
 function DraftRow({ draft }: { draft: Draft }) {
   const badge = DRAFT[draft.status];
   return (
-    <div className="flex items-center justify-between gap-3 rounded-control border border-line bg-white/[0.02] px-3 py-2">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-control border border-line bg-white/[0.02] px-3 py-2">
       <span className="flex min-w-0 items-center gap-2 text-[13px] text-snow/90">
         <Mail size={14} className="shrink-0 text-muted" aria-hidden="true" />
         <span className="truncate" title={draft.subject}>

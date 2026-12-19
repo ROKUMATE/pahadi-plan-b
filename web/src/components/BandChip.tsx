@@ -1,6 +1,6 @@
 import { CircleCheck, CircleDashed, Eye, OctagonX } from "lucide-react";
 import type { CSSProperties } from "react";
-import { BAND_COLOR, BAND_LABEL } from "../lib/bands";
+import { BAND_COLOR, BAND_LABEL, BAND_TEXT } from "../lib/bands";
 import type { Band } from "../types";
 
 export const BAND_ICON = {
@@ -32,7 +32,7 @@ export default function BandChip({
   const Icon = BAND_ICON[band];
   const color = BAND_COLOR[band];
   const style = {
-    color,
+    color: BAND_TEXT[band],
     backgroundColor: `${color}14`,
     "--tw-ring-color": `${color}47`,
   } as CSSProperties;

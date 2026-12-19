@@ -6,6 +6,14 @@ export const BAND_COLOR: Record<Band, string> = {
   red: "#f43f5e",
 };
 
+/** Band colour for text (chips, numbers): blocked rose is lightened to keep ≥ 4.5:1 on tinted
+ * dark surfaces. Lines and swatches use BAND_COLOR. */
+export const BAND_TEXT: Record<Band, string> = {
+  green: "#34d399",
+  amber: "#fbbf24",
+  red: "#fb7185",
+};
+
 /** Always shown with the colour (and an icon): colour is never the only signal. */
 export const BAND_LABEL: Record<Band, string> = {
   green: "Clear",
