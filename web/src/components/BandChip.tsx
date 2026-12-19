@@ -22,7 +22,7 @@ export default function BandChip({
   if (!band) {
     return (
       <span
-        className={`inline-flex items-center gap-1 rounded-full font-medium text-muted ring-1 ring-inset ring-line-strong ${pad}`}
+        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full font-medium text-muted ring-1 ring-inset ring-line-strong ${pad}`}
       >
         <CircleDashed size={12} aria-hidden="true" />
         Not scored
@@ -38,7 +38,7 @@ export default function BandChip({
   } as CSSProperties;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full font-semibold ring-1 ring-inset ${pad}`}
+      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full font-semibold ring-1 ring-inset ${pad}`}
       style={style}
     >
       <Icon size={12} strokeWidth={2.4} aria-hidden="true" />

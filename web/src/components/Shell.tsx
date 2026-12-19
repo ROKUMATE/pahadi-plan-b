@@ -10,7 +10,7 @@ const CREDITS: [string, string][] = [
   ["Open-Meteo", "https://open-meteo.com/"],
   ["NDMA SACHET", "https://sachet.ndma.gov.in/"],
   ["OpenStreetMap", "https://www.openstreetmap.org/copyright"],
-  ["CARTO", "https://carto.com/attributions"],
+  ["Esri", "https://www.esri.com/"],
 ];
 
 function navClass({ isActive }: { isActive: boolean }) {
@@ -56,7 +56,7 @@ export default function Shell() {
         <footer className="relative z-10 flex h-9 shrink-0 items-center justify-center gap-2 border-t border-line px-5 text-[11.5px] text-muted">
           <span>{DISCLAIMER}</span>
           <span aria-hidden="true">·</span>
-          <span>Data: Open-Meteo, NDMA SACHET, OpenStreetMap, CARTO</span>
+          <span>Data: Open-Meteo, NDMA SACHET, OpenStreetMap, Esri</span>
         </footer>
       ) : (
         <footer className="relative z-10 border-t border-line">

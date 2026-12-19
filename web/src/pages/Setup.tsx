@@ -263,14 +263,16 @@ export default function Setup() {
           <div>
             <Eyebrow>New trip</Eyebrow>
             <h1 className="mt-2 font-display text-[44px] leading-none tracking-[-0.01em]">
-              {step === 0
-                ? "Paste your itinerary"
-                : step === 1
-                  ? "Check what we understood"
-                  : "Ready to watch"}
+              {createdId
+                ? "Watching your trip"
+                : step === 0
+                  ? "Paste your itinerary"
+                  : step === 1
+                    ? "Check what we understood"
+                    : "Ready to watch"}
             </h1>
           </div>
-          <Stepper step={step} />
+          <Stepper step={createdId ? STEPS.length : step} />
         </div>
 
         <AnimatePresence mode="wait">

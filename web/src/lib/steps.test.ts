@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import timeline from "../../public/mock/timeline.json";
 import type { Entry, RunRecord } from "../types";
 import { buildFeed, latestRunAt } from "./feed";
-import { runSteps, stepsText } from "./steps";
+import { runStepItems, runSteps, stepsText } from "./steps";
 import { toggleSegment } from "./corridor";
 
 const entries = timeline.entries as Entry[];
@@ -87,5 +87,17 @@ describe("toggleSegment", () => {
     expect(toggleSegment(["MNL-SOL", "SOL-ATS"], "MNL-SOL")).toEqual([
       "SOL-ATS",
     ]);
+  });
+});
+
+describe("runStepItems", () => {
+  it("splits a run into one action per row", () => {
+    const items = runStepItems(runs[0], "PENDING");
+    expect(items[0].kind).toBe("search");
+    expect(items.map((i) => i.kind)).toContain("score");
+    expect(items.at(-1)).toEqual({
+      kind: "mail",
+      text: "Hotel request drafted, waiting for your approval",
+    });
   });
 });

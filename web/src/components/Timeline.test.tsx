@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import timeline from "../../public/mock/timeline.json";
 import { buildFeed } from "../lib/feed";
@@ -10,22 +10,29 @@ describe("Timeline", () => {
     render(<Timeline items={buildFeed(timeline.entries as Entry[])} />);
     const list = screen.getByRole("list", { name: /agent activity/i });
     expect(
-      within(list).getByText("alert sent on Telegram"),
+      within(list).getByText("Alert sent on Telegram"),
     ).toBeInTheDocument();
     expect(
-      within(list).getByText("hotel request waiting for approval"),
+      within(list).getByText(
+        "Hotel request drafted, waiting for your approval",
+      ),
     ).toBeInTheDocument();
-    expect(within(list).getByText("PENDING")).toBeInTheDocument();
+    expect(
+      within(list).getByText("Waiting for your approval"),
+    ).toBeInTheDocument();
     expect(
       within(list).getByText(/Swap days: do Solang Nala/),
     ).toBeInTheDocument();
-    expect(within(list).getAllByText("Why?")).toHaveLength(2);
+    expect(within(list).getAllByRole("button", { name: "Why" })).toHaveLength(
+      2,
+    );
   });
 
-  it("has an empty state", () => {
-    render(<Timeline items={[]} />);
+  it("explains a run in plain words when Why is opened", () => {
+    render(<Timeline items={buildFeed(timeline.entries as Entry[])} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Why" })[0]);
     expect(
-      screen.getByText(/has not checked this trip yet/i),
+      screen.getByText("4x4 only · news, 30 min ago · 18 cm snow forecast"),
     ).toBeInTheDocument();
   });
 });

@@ -49,7 +49,7 @@ const rise = (delay: number) => ({
 
 function Preview() {
   return (
-    <div className="relative [perspective:1400px]">
+    <div className="relative w-full max-w-[440px] [perspective:1400px]">
       <div
         className="absolute -inset-10 -z-10 rounded-full bg-[radial-gradient(closest-side,rgb(125_211_252/0.14),transparent)]"
         aria-hidden="true"
@@ -60,7 +60,7 @@ function Preview() {
         transition={{ duration: 1, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
         className="origin-left [transform-style:preserve-3d]"
       >
-        <Card className="w-[440px] max-w-full p-4 shadow-lift">
+        <Card className="w-full p-4 shadow-lift">
           <div className="mb-3 flex items-center justify-between">
             <span className="font-mono text-[12px] text-muted tabular">
               Sat 19 Dec · 22:43 IST

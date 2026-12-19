@@ -22,7 +22,20 @@ API_URL="$(aws_ cloudformation describe-stacks --stack-name PpbApi \
 echo "API: $API_URL"
 
 echo "Building web/ ..."
-(cd web && npm ci --no-audit --no-fund && VITE_API_URL="$API_URL" npm run build)
+# The dashboard's "next check in mm:ss": the collector schedule fires every 30 minutes from the
+# time it was created or last changed, so bake that anchor (and whether it is on) into the build.
+SCHEDULE="$(aws_ cloudformation describe-stacks --stack-name PpbCollector \
+  --query "Stacks[0].Outputs[?OutputKey=='ScheduleName'].OutputValue" --output text 2>/dev/null || true)"
+TICK_ANCHOR=""
+TICK_ENABLED="true"
+if [[ -n "$SCHEDULE" && "$SCHEDULE" != "None" ]]; then
+  TICK_ANCHOR="$(aws_ scheduler get-schedule --name "$SCHEDULE" --query LastModificationDate --output text)"
+  [[ "$(aws_ scheduler get-schedule --name "$SCHEDULE" --query State --output text)" == "ENABLED" ]] || TICK_ENABLED="false"
+fi
+echo "Tick anchor: ${TICK_ANCHOR:-none (counts to :00/:30)}, schedule enabled: $TICK_ENABLED"
+
+(cd web && npm ci --no-audit --no-fund &&
+  VITE_API_URL="$API_URL" VITE_TICK_ANCHOR="$TICK_ANCHOR" VITE_TICK_ENABLED="$TICK_ENABLED" npm run build)
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

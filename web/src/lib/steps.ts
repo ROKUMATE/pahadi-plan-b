@@ -47,3 +47,63 @@ export function runSteps(run: RunRecord, draftStatus?: DraftStatus): string[] {
 export function stepsText(run: RunRecord, draftStatus?: DraftStatus): string {
   return runSteps(run, draftStatus).join(" → ");
 }
+
+export type StepKind = "search" | "read" | "browse" | "score" | "send" | "mail";
+
+export interface StepItem {
+  kind: StepKind;
+  text: string;
+  /** A step that did not go to plan (alert not sent). */
+  warn?: boolean;
+}
+
+const DRAFT_ITEM: Record<DraftStatus, string> = {
+  PENDING: "Hotel request drafted, waiting for your approval",
+  SENT: "Hotel request sent after your approval",
+  IGNORED: "Hotel request ignored",
+};
+
+/** The same run as ``runSteps``, split one action per row for the timeline's stepper. */
+export function runStepItems(
+  run: RunRecord,
+  draftStatus?: DraftStatus,
+): StepItem[] {
+  const items: StepItem[] = [];
+  const skipped = run.items_rejected.length;
+  if (run.trigger === "weather" && run.items_in === 0) {
+    items.push({ kind: "search", text: "Woke up for a heavy-snow forecast" });
+  } else {
+    const what =
+      run.trigger === "replay" ? "saved reports from Dec 5" : "new items";
+    items.push({
+      kind: "search",
+      text: `${run.trigger === "replay" ? "Replayed" : "Checked"} ${run.items_in} ${what}`,
+    });
+    if (run.items_in > 0) {
+      let text = `${run.items_kept} ${run.items_kept === 1 ? "was a road report" : "were road reports"}`;
+      if (skipped > 0) text += `, ${skipped} skipped`;
+      items.push({ kind: "read", text });
+    }
+  }
+  if (run.articles_opened > 0) {
+    items.push({
+      kind: "browse",
+      text: `Opened ${plural(run.articles_opened, "article")} in a cloud browser`,
+    });
+  }
+  const worry = Object.values(run.bands).filter((b) => b !== "green").length;
+  items.push({
+    kind: "score",
+    text: run.changed
+      ? worry > 0
+        ? `Risk changed on ${plural(worry, "segment")}`
+        : "Risk eased: every segment is clear again"
+      : "No change in risk since the last check",
+  });
+  if (run.alerted) items.push({ kind: "send", text: "Alert sent on Telegram" });
+  else if (run.changed && worry > 0)
+    items.push({ kind: "send", text: "Alert could not be sent", warn: true });
+  if (run.draft_id)
+    items.push({ kind: "mail", text: DRAFT_ITEM[draftStatus ?? "PENDING"] });
+  return items;
+}

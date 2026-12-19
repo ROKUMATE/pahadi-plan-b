@@ -1,9 +1,9 @@
 import { BAND_COLOR, dayBand } from "../lib/bands";
 import { fmtDay } from "../lib/format";
 import type { Decision, TripDay } from "../types";
-import BandBadge from "./BandBadge";
-import styles from "./DayStrip.module.css";
+import BandChip from "./BandChip";
 
+/** One compact tile per trip day, coloured by the worst band on that day's roads. */
 export default function DayStrip({
   days,
   decision,
@@ -12,18 +12,36 @@ export default function DayStrip({
   decision: Decision | null;
 }) {
   return (
-    <ol className={styles.list} aria-label="Trip days">
+    <ol
+      aria-label="Trip days"
+      className="grid auto-cols-fr gap-2 sm:grid-flow-col"
+    >
       {days.map((day) => {
         const band = dayBand(day, decision);
         return (
           <li
             key={day.date}
-            className={styles.day}
-            style={{ borderLeftColor: band ? BAND_COLOR[band] : "#b7c4d2" }}
+            className="relative min-w-0 overflow-hidden rounded-control border border-line bg-surface px-3 py-2 shadow-card"
           >
-            <span className={styles.date}>{fmtDay(day.date)}</span>
-            <span className={styles.activity}>{day.activity}</span>
-            <BandBadge band={band} />
+            <span
+              className="absolute inset-x-0 top-0 h-0.5"
+              style={{
+                background: band ? BAND_COLOR[band] : "rgb(148 163 184 / 0.25)",
+              }}
+              aria-hidden="true"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="whitespace-nowrap font-mono text-[12px] text-snow tabular">
+                {fmtDay(day.date)}
+              </span>
+              <BandChip band={band} size="xs" />
+            </div>
+            <p
+              className="mt-1 truncate text-[12px] text-muted"
+              title={day.activity}
+            >
+              {day.activity}
+            </p>
           </li>
         );
       })}

@@ -34,6 +34,7 @@
 @layer base {
   html {
     color-scheme: dark;
+    overflow-x: clip;
   }
 
   body {
@@ -146,7 +147,7 @@
   font-family: var(--font-sans);
 }
 
-.leaflet-tooltip {
+.leaflet-container .leaflet-tooltip {
   background: var(--color-raised);
   color: var(--color-snow);
   border: 1px solid var(--color-line-strong);
@@ -156,20 +157,20 @@
   font-size: 12px;
 }
 
-.leaflet-tooltip-top::before {
+.leaflet-container .leaflet-tooltip-top::before {
   border-top-color: var(--color-raised);
 }
-.leaflet-tooltip-bottom::before {
+.leaflet-container .leaflet-tooltip-bottom::before {
   border-bottom-color: var(--color-raised);
 }
-.leaflet-tooltip-left::before {
+.leaflet-container .leaflet-tooltip-left::before {
   border-left-color: var(--color-raised);
 }
-.leaflet-tooltip-right::before {
+.leaflet-container .leaflet-tooltip-right::before {
   border-right-color: var(--color-raised);
 }
 
-.leaflet-tooltip.place-label {
+.leaflet-container .leaflet-tooltip.place-label {
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -181,31 +182,31 @@
   text-shadow: 0 1px 3px #000;
 }
 
-.leaflet-tooltip.place-label::before {
+.leaflet-container .leaflet-tooltip.place-label::before {
   display: none;
 }
 
-.leaflet-bar a,
-.leaflet-bar a:hover {
+.leaflet-container .leaflet-bar a,
+.leaflet-container .leaflet-bar a:hover {
   background: var(--color-raised);
   color: var(--color-snow);
   border-bottom-color: var(--color-line-strong);
 }
 
-.leaflet-bar {
+.leaflet-container .leaflet-bar {
   border: 1px solid var(--color-line-strong) !important;
   border-radius: 10px !important;
   overflow: hidden;
 }
 
-.leaflet-control-attribution {
+.leaflet-container .leaflet-control-attribution {
   background: rgb(7 11 20 / 0.75) !important;
   color: var(--color-muted) !important;
   font-size: 10px;
   border-top-left-radius: 8px;
 }
 
-.leaflet-control-attribution a {
+.leaflet-container .leaflet-control-attribution a {
   color: var(--color-glacier) !important;
 }
 
