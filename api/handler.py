@@ -20,6 +20,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from api import ses
+from api.parse import TEXT_MAX_CHARS, ParseError, ParseUnavailable, parse_itinerary
 from api.telegram import CallbackHandler, TelegramApi, handle_update, read_secret, verify_webhook
 from shared import config
 from shared.schemas import Decision, Draft, RunRecord, SegmentId, Trip, TripDay, Vehicle
@@ -40,6 +41,7 @@ class Services:
     lambda_client: Any
     webhook_secret: Callable[[], str]
     collector_function: str
+    bedrock: Any = None  # bedrock-runtime client, built on first use (itinerary parser)
 
 
 _services: Services | None = None
@@ -84,6 +86,10 @@ class NewTrip(_Body):
     days: list[NewDay] = Field(min_length=1, max_length=30)
     chat_id: str | None = Field(default=None, max_length=40)
     hotel_email: str | None = Field(default=None, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class ParseRequest(_Body):
+    text: str = Field(min_length=1, max_length=TEXT_MAX_CHARS)
 
 
 class ReplayRequest(_Body):
@@ -163,6 +169,24 @@ def create_trip(event: dict, svc: Services) -> dict:
     )
 
 
+def parse_trip(event: dict, svc: Services) -> dict:
+    """Propose trip days from pasted text. Nothing is stored: the UI confirms, then POST /trips."""
+    body: ParseRequest = _parse(ParseRequest, event)
+    if not body.text.strip():
+        raise HttpError(400, "invalid request body", [{"loc": "text", "msg": "text is empty"}])
+    if svc.bedrock is None:
+        import boto3
+
+        svc.bedrock = boto3.client("bedrock-runtime", region_name=config.REGION)
+    try:
+        parsed = parse_itinerary(svc.bedrock, body.text)
+    except ParseError as exc:
+        raise HttpError(422, str(exc)) from None
+    except ParseUnavailable:
+        raise HttpError(502, "the itinerary reader is unavailable, try again") from None
+    return respond(200, parsed.model_dump(mode="json"))
+
+
 def get_trip(event: dict, svc: Services) -> dict:
     trip = _trip_or_404(svc.store, event["pathParameters"]["trip_id"])
     latest = svc.store.latest_decision(trip.trip_id)
@@ -238,6 +262,7 @@ def telegram_webhook(event: dict, svc: Services) -> dict:
 
 ROUTES: dict[str, Callable[[dict, Services], dict]] = {
     "POST /trips": create_trip,
+    "POST /trips/parse": parse_trip,
     "GET /trips/{trip_id}": get_trip,
     "GET /trips/{trip_id}/timeline": get_timeline,
     "POST /replay": start_replay,

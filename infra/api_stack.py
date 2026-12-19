@@ -12,12 +12,14 @@ from aws_cdk import aws_logs as logs
 from aws_cdk import aws_s3 as s3
 from constructs import Construct
 
+from agent_stack import foundation_model
 from bundling import python_code
 from shared import config
 from shared.keys import BUCKET_ENV, TABLE_NAME_ENV
 
 ROUTES = [
     ("/trips", apigwv2.HttpMethod.POST),
+    ("/trips/parse", apigwv2.HttpMethod.POST),
     ("/trips/{trip_id}", apigwv2.HttpMethod.GET),
     ("/trips/{trip_id}/timeline", apigwv2.HttpMethod.GET),
     ("/replay", apigwv2.HttpMethod.POST),
@@ -65,6 +67,7 @@ class ApiStack(Stack):
                 "SENDER_EMAIL": setting(self, "senderEmail", "SENDER_EMAIL"),
                 "DEMO_HOTEL_EMAIL": setting(self, "hotelEmail", "DEMO_HOTEL_EMAIL"),
                 "COLLECTOR_FUNCTION": collector_function.function_name,
+                "EXTRACT_MODEL_ID": config.EXTRACT_MODEL_ID_DEFAULT,
             },
             log_group=logs.LogGroup(
                 self,
@@ -90,6 +93,19 @@ class ApiStack(Stack):
                 sid="SendHotelEmail",
                 actions=["ses:SendEmail"],  # sesv2 SendEmail
                 resources=[f"arn:aws:ses:{region}:{account}:identity/*"],
+            )
+        )
+
+        model = config.EXTRACT_MODEL_ID_DEFAULT
+        function.add_to_role_policy(
+            iam.PolicyStatement(
+                sid="ParseItinerary",
+                actions=["bedrock:InvokeModel"],  # Converse needs InvokeModel
+                resources=[
+                    f"arn:aws:bedrock:{region}:{account}:inference-profile/{model}",
+                    # a US profile routes to the model in any US region
+                    f"arn:aws:bedrock:*::foundation-model/{foundation_model(model)}",
+                ],
             )
         )
 

@@ -165,6 +165,7 @@ def test_api(templates):
     }
     assert keys == {
         "POST /trips",
+        "POST /trips/parse",
         "GET /trips/{trip_id}",
         "GET /trips/{trip_id}/timeline",
         "POST /replay",
@@ -177,13 +178,37 @@ def test_api(templates):
             "Architectures": ["arm64"],
             "Environment": {
                 "Variables": Match.object_like(
-                    {"SENDER_EMAIL": "sender@example.org", "COLLECTOR_FUNCTION": Match.any_value()}
+                    {
+                        "SENDER_EMAIL": "sender@example.org",
+                        "COLLECTOR_FUNCTION": Match.any_value(),
+                        "EXTRACT_MODEL_ID": config.EXTRACT_MODEL_ID_DEFAULT,
+                    }
                 )
             },
         },
     )
     assert {"ses:SendEmail", "lambda:InvokeFunction", "secretsmanager:GetSecretValue"} <= (
         policy_actions(api)
+    )
+    assert "bedrock:InvokeModel" in policy_actions(api)
+    api.has_resource_properties(
+        "AWS::IAM::Policy",
+        {
+            "PolicyDocument": {
+                "Statement": Match.array_with(
+                    [
+                        Match.object_like(
+                            {
+                                "Sid": "ParseItinerary",
+                                "Resource": Match.array_with(
+                                    [Match.string_like_regexp("inference-profile/us.amazon.nova-2")]
+                                ),
+                            }
+                        )
+                    ]
+                )
+            }
+        },
     )
     api.has_resource_properties(
         "AWS::ApiGatewayV2::Stage",

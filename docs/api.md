@@ -46,6 +46,18 @@ The web app reads it as `VITE_API_URL`.
 - On success it returns `201` with `{"trip": Trip, "days": [TripDay]}`. The server generates
   `trip_id`, e.g. `family-winter-trip-3f9a1c`.
 
+`POST /trips/parse`: body `{"text": "<pasted itinerary>"}` (1–4000 characters).
+
+- A Bedrock Converse call on `EXTRACT_MODEL_ID` reads the text and returns a proposal. It **never
+  creates a trip**: show it to the user, let them edit it, then send it to `POST /trips`.
+- `200` body: `{"label", "vehicle": "2wd" | "4x4" | null, "days": [{"date", "segment_ids",
+"activity"}]}`. Days are sorted by date and use real corridor ids. `vehicle` is `null` unless the
+  text says what they drive.
+- The answer is validated (corridor ids, distinct dates, dates near today); on a problem the model
+  gets one retry with the errors listed.
+- Errors: `400` for a bad or empty body or text over 4000 characters, `422 {"error": "could not
+read that itinerary (...)"}` when the answer is still invalid, `502` when Bedrock is unavailable.
+
 `GET /trips/{trip_id}`: returns `200` with `{"trip", "days", "latest_decision"}`.
 `latest_decision` is `null` until the agent has run, and an unknown trip gives `404`.
 
