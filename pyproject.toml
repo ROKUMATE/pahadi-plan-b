@@ -16,6 +16,7 @@ known-first-party = ["shared", "agent", "collector", "api", "replay"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["shared", "agent", "collector", "api"]
+testpaths = ["shared", "agent", "collector", "api", "replay"]
 # importlib mode: tests/ folders need no __init__.py and same-named test files don't clash.
 addopts = ["--import-mode=importlib", "-ra"]
+markers = ["live: calls real AWS services (skipped unless RUN_LIVE=1)"]

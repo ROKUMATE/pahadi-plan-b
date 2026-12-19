@@ -179,6 +179,27 @@ def test_cli_offline(tmp_path, monkeypatch, capsys):
     assert "would wake agent: yes" in capsys.readouterr().out
 
 
+def test_cli_invoke_local_runs_agent_in_process(tmp_path, monkeypatch, capsys):
+    from agent import pipeline
+
+    seen = []
+
+    def fake_extract(item, now, use_browser):
+        seen.append((item.feed, use_browser))
+        result = pipeline.ExtractionResult(is_road_status_report=False, reason="test")
+        return result, pipeline.Usage("fake")
+
+    monkeypatch.setattr(h, "LOCAL_DIR", tmp_path)
+    monkeypatch.setattr(pipeline, "extract_item", fake_extract)
+    assert h.main(["--local", "--offline", "--invoke-local", "--notify", "print"]) == 0
+    out = capsys.readouterr().out
+    assert "Agent run for fam-manali-dec26 (trigger=news)" in out
+    assert seen and all(browse is False for _, browse in seen)
+    state = json.loads((tmp_path / "offline" / "state.json").read_text())
+    assert "fam-manali-dec26" in state["decisions"]  # the agent wrote to the collector's store
+    assert state["seen"]  # and the collector marked the items seen after a successful run
+
+
 def test_cli_requires_local():
     with pytest.raises(SystemExit):
         h.main([])

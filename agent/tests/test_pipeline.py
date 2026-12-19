@@ -1,0 +1,347 @@
+"""Offline pipeline tests: fake extract/plan functions, LocalStore in tmp_path, fixed clock.
+
+The fixture trip is shifted so day 1 is 2026-12-19 (IST); day 2 (Sun 20 Dec) drives
+MNL-SOL, SOL-ATS, ATN-SIS, which is where the test closures land.
+"""
+
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+
+from agent import pipeline as p
+from agent.places import ALLOWED_PLACES, OFF_CORRIDOR_PLACES, off_corridor_places
+from shared.schemas import AgentPayload, FeedItem, WeatherSnapshot, feed_item_id
+from shared.store import LocalStore
+
+NOW = datetime(2026, 12, 19, 10, 0, tzinfo=UTC)  # 15:30 IST
+TRIP_ID = "fam-manali-dec26"
+
+
+def item(title: str, feed: str = "news", minutes_ago: int = 10, summary: str | None = "x"):
+    published = NOW - timedelta(minutes=minutes_ago)
+    url = None if feed == "replay" else f"https://example.com/{abs(hash(title))}"
+    return FeedItem(
+        item_id=feed_item_id(url, title, published),
+        feed=feed,
+        title=title,
+        url=url,
+        published=published,
+        summary=summary,
+        matched_segments=["ATN-SIS"],
+    )
+
+
+def sig(segs, status="closed", source_type="police", reported_at="", confidence=0.9):
+    return p.ExtractedSignal(
+        segment_ids=segs,
+        status=status,
+        reported_at=reported_at,
+        source="Lahaul-Spiti Police",
+        source_type=source_type,
+        evidence="Police closed the road to Sissu.",
+        confidence=confidence,
+    )
+
+
+class FakeExtract:
+    """Returns a canned ExtractionResult per title (default: not a report)."""
+
+    def __init__(self, results: dict[str, p.ExtractionResult] | None = None, fail: set = ()):
+        self.results, self.fail, self.calls = results or {}, set(fail), []
+
+    def __call__(self, it: FeedItem, now: datetime, use_browser: bool):
+        self.calls.append(it)
+        if it.title in self.fail:
+            raise RuntimeError(f"model error on {it.title}")
+        result = self.results.get(
+            it.title, p.ExtractionResult(is_road_status_report=False, reason="travel guide")
+        )
+        return result, p.Usage("us.amazon.nova-2-lite-v1:0", 1, 1000, 100, 0.5)
+
+
+GOOD_PLAN = p.AlertPlan(
+    alert_text="Sun 20 Dec, Atal Tunnel (N) → Sissu: police report the road is closed.",
+    plan_b="Stay in Manali on Sunday and visit Solang Nala instead. Follow police instructions.",
+    hotel_request="Please move our Sissu day trip booking from 20 Dec to 21 Dec. Thank you.",
+)
+
+
+class FakePlan:
+    def __init__(self, *plans: p.AlertPlan | Exception):
+        self.plans, self.calls = list(plans) or [GOOD_PLAN], []
+
+    def __call__(self, context: dict, feedback: str | None):
+        self.calls.append((context, feedback))
+        plan = self.plans[min(len(self.calls), len(self.plans)) - 1]
+        if isinstance(plan, Exception):
+            raise plan
+        return plan, p.Usage("us.amazon.nova-pro-v1:0", 1, 2000, 200, 1.5)
+
+
+class Recorder:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail, self.alerts = fail, []
+
+    def alert(self, trip, decision, draft) -> None:
+        if self.fail:
+            raise RuntimeError("telegram down")
+        self.alerts.append((trip, decision, draft))
+
+
+@pytest.fixture
+def store(tmp_path):
+    return LocalStore(tmp_path, demo_dates=True, today=date(2026, 12, 19))
+
+
+CLOSURE = "Road to Sissu closed after heavy snow"
+CLOSURE_RESULT = p.ExtractionResult(
+    is_road_status_report=True, reason="police closure", signals=[sig(["ATN-SIS"])]
+)
+
+
+def run(store, items, extract=None, plan=None, notifier=None, now=NOW):
+    payload = AgentPayload(trip_id=TRIP_ID, new_items=items)
+    return p.run(
+        payload,
+        store,
+        notifier or Recorder(),
+        now,
+        extract=extract or FakeExtract({CLOSURE: CLOSURE_RESULT}),
+        plan=plan or FakePlan(),
+    )
+
+
+# --- the main flows ----------------------------------------------------------------------------
+
+
+def test_travel_article_is_dropped(store):
+    plan, notifier = FakePlan(), Recorder()
+    report = run(store, [item("10 best things to do in Manali")], plan=plan, notifier=notifier)
+    assert report.items_kept == 0 and report.signals_saved == 0
+    assert set(report.bands.values()) == {"green"}
+    assert plan.calls == [] and notifier.alerts == [] and report.alerted is False
+    assert report.items[0].is_report is False and report.items[0].reason == "travel guide"
+    assert store.latest_decision(TRIP_ID) is not None  # stored for the timeline anyway
+
+
+def test_closure_goes_red_and_alerts_with_draft(store, monkeypatch):
+    monkeypatch.setenv("DEMO_HOTEL_EMAIL", "frontdesk@example.org")
+    notifier = Recorder()
+    report = run(store, [item(CLOSURE)], notifier=notifier)
+
+    assert report.signals_saved == 1 and report.items_kept == 1
+    assert report.bands["ATN-SIS"] == "red" and report.changed and report.alerted
+    assert report.plan_source == "model"
+    (trip, decision, draft), *_ = notifier.alerts
+    assert decision.alert_text == GOOD_PLAN.alert_text and decision.plan_b == GOOD_PLAN.plan_b
+    assert draft is not None and draft.status == "PENDING" and draft.to == "frontdesk@example.org"
+    assert draft.body == GOOD_PLAN.hotel_request and len(draft.draft_id) == 12
+    assert store.get_draft(TRIP_ID, draft.draft_id) == draft
+    assert store.latest_decision(TRIP_ID).alert_text == GOOD_PLAN.alert_text
+    (stored,) = store.signals_for_segments(["ATN-SIS"], NOW - timedelta(hours=1))
+    assert stored.source_type == "police" and stored.fetched_at == NOW
+
+
+def test_same_payload_twice_second_run_is_quiet(store):
+    plan, notifier = FakePlan(), Recorder()
+    items = [item(CLOSURE)]
+    first = run(store, items, plan=plan, notifier=notifier)
+    second = run(store, items, plan=plan, notifier=notifier, now=NOW + timedelta(minutes=15))
+    assert first.alerted and not second.changed and not second.alerted
+    assert second.bands == first.bands
+    assert len(plan.calls) == 1 and len(notifier.alerts) == 1
+    assert len(store.state["decisions"][TRIP_ID]) == 2  # unchanged runs still go on the timeline
+
+
+def test_invalid_segment_ids_are_dropped(store):
+    result = p.ExtractionResult(
+        is_road_status_report=True,
+        reason="r",
+        signals=[sig(["atn-sis "]), sig(["ROHTANG"]), sig(["ATN-SIS", "XX-YY"]), sig([])],
+    )
+    report = run(store, [item(CLOSURE)], extract=FakeExtract({CLOSURE: result}))
+    assert report.signals_saved == 1 and report.signals_dropped == 3
+    (kept,) = store.signals_for_segments(["ATN-SIS"], NOW - timedelta(hours=1))
+    assert kept.segment_ids == ["ATN-SIS"]  # normalized
+
+
+def test_weather_in_payload_is_saved(store):
+    wx = WeatherSnapshot(
+        segment_id="ATN-SIS",
+        fetched_at=NOW,
+        snowfall_cm_next_12h=1.0,
+        snowfall_cm_next_24h=2.0,
+        min_temp_c_next_12h=-9.0,
+    )
+    p.run(AgentPayload(trip_id=TRIP_ID, new_items=[], weather=[wx]), store, Recorder(), NOW)
+    assert store.latest_weather(["ATN-SIS"]) == {"ATN-SIS": wx}
+
+
+def test_unknown_trip_makes_no_model_calls(store):
+    extract = FakeExtract()
+    report = p.run(
+        AgentPayload(trip_id="nope", new_items=[item("x")]), store, Recorder(), NOW, extract=extract
+    )
+    assert report.errors == ["unknown trip 'nope'"] and extract.calls == []
+
+
+# --- extraction guards -------------------------------------------------------------------------
+
+
+def test_at_most_ten_items_official_first(store):
+    items = [item(f"news {n}", minutes_ago=n) for n in range(12)]
+    items.append(item("sachet warning", feed="sachet", minutes_ago=300))
+    extract = FakeExtract()
+    report = run(store, items, extract=extract)
+    assert report.items_in == 13 and report.items_considered == 10
+    assert extract.calls[0].feed == "sachet"
+    assert [c.title for c in extract.calls[1:4]] == ["news 0", "news 1", "news 2"]  # newest first
+
+
+@pytest.mark.parametrize(
+    ("feed", "model_type", "expected"),
+    [
+        ("sachet", "news", "sachet"),
+        ("imd", "police", "imd"),
+        ("news", "sachet", "news"),
+        ("news", "police", "police"),
+        ("replay", "imd", "news"),
+    ],
+)
+def test_source_type_comes_from_the_feed(feed, model_type, expected):
+    it = item("x", feed=feed)
+    result = p.ExtractionResult(
+        is_road_status_report=True, reason="r", signals=[sig(["ATN-SIS"], source_type=model_type)]
+    )
+    (signal,), _ = p.to_road_signals(it, result, NOW)
+    assert signal.source_type == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "use_published"),
+    [
+        ("", True),
+        ("not a date", True),
+        ("2026-12-19T14:00:00", True),  # naive
+        ("2026-12-19T18:30:00+05:30", True),  # 3 h in the future
+        ("2026-12-19T14:45:00+05:30", False),  # 45 min ago: trusted
+    ],
+)
+def test_reported_at_falls_back_to_published(raw, use_published):
+    it = item("x", minutes_ago=30)
+    result = p.ExtractionResult(
+        is_road_status_report=True, reason="r", signals=[sig(["ATN-SIS"], reported_at=raw)]
+    )
+    (signal,), _ = p.to_road_signals(it, result, NOW)
+    expected = it.published if use_published else datetime.fromisoformat(raw)
+    assert signal.reported_at == expected
+
+
+def test_evidence_is_one_line_and_confidence_clamped():
+    raw = sig(["ATN-SIS"], confidence=1.7).model_copy(
+        update={"evidence": "line one\nline two " + "word " * 80}
+    )
+    result = p.ExtractionResult(is_road_status_report=True, reason="r", signals=[raw])
+    (signal,), _ = p.to_road_signals(item("x"), result, NOW)
+    assert "\n" not in signal.evidence and len(signal.evidence) <= 200
+    assert signal.confidence == 1.0
+
+
+def test_extract_failure_is_recorded_and_other_items_continue(store):
+    extract = FakeExtract({CLOSURE: CLOSURE_RESULT}, fail={"broken item"})
+    report = run(store, [item("broken item", minutes_ago=1), item(CLOSURE)], extract=extract)
+    assert any("model error on broken item" in e for e in report.errors)
+    assert report.signals_saved == 1 and report.alerted
+    assert [o.is_report for o in report.items] == [None, True]
+
+
+# --- plan guard --------------------------------------------------------------------------------
+
+
+def test_plan_retry_fixes_off_corridor_place(store):
+    bad = GOOD_PLAN.model_copy(update={"plan_b": "Go to Kasol and Manikaran instead."})
+    plan = FakePlan(bad, GOOD_PLAN)
+    report = run(store, [item(CLOSURE)], plan=plan)
+    assert report.plan_source == "model_retry" and len(plan.calls) == 2
+    assert plan.calls[0][1] is None and "Kasol, Manikaran" in plan.calls[1][1]
+    assert report.plan_b == GOOD_PLAN.plan_b
+
+
+def test_plan_falls_back_to_template_after_two_failures(store):
+    too_long = GOOD_PLAN.model_copy(update={"alert_text": "x" * 401})
+    plan, notifier = FakePlan(too_long, RuntimeError("throttled")), Recorder()
+    report = run(store, [item(CLOSURE)], plan=plan, notifier=notifier)
+    assert report.plan_source == "fallback" and report.alerted
+    assert report.draft_id is None  # the template never writes to the hotel
+    (_, decision, draft) = notifier.alerts[0]
+    assert draft is None
+    assert decision.alert_text.startswith("Sun 20 Dec, Atal Tunnel (N) → Sissu: RED risk.")
+    assert p.check_plan(p.AlertPlan(alert_text=decision.alert_text, plan_b=decision.plan_b)) == []
+    assert "Wait in Solang" in decision.plan_b
+
+
+def test_fallback_plan_uses_first_bad_segment_of_the_worst_day(store):
+    trip, days = store.get_trip(TRIP_ID), store.get_trip_days(TRIP_ID)
+    decision = p.assess_trip(trip, days, [], [], NOW).model_copy(
+        update={
+            "bands": {**dict.fromkeys(p.SEGMENT_BY_ID, "green"), "SOL-ATS": "amber"},
+            "segment_risks": {**dict.fromkeys(p.SEGMENT_BY_ID, 0.0), "SOL-ATS": 0.45},
+            "why": ["SOL-ATS: one_way (police, 1.0h old, conf 0.7)"],
+        }
+    )
+    plan = p.fallback_plan(trip, days, decision, NOW)
+    assert plan.alert_text == (
+        "Sun 20 Dec, Solang → Atal Tunnel (S): AMBER risk. Reports: one_way (police, 1.0h old, "
+        "conf 0.7). Advisory only; follow police instructions."
+    )
+    assert plan.plan_b.startswith("Do not drive Solang → Atal Tunnel (S) until")
+    assert "Wait in Solang" in plan.plan_b and plan.hotel_request is None
+    assert p.check_plan(plan) == []
+
+
+def test_check_plan_rules():
+    assert p.check_plan(GOOD_PLAN) == []
+    problems = p.check_plan(p.AlertPlan(alert_text="a" * 401, plan_b="Head to Shimla via Kufri."))
+    assert problems[0] == "alert_text is 401 characters; the limit is 400"
+    assert "Shimla, Kufri" in problems[1]
+    assert p.check_plan(p.AlertPlan(alert_text=" ", plan_b="")) == [
+        "alert_text is empty",
+        "plan_b is empty",
+    ]
+
+
+def test_places_lists():
+    assert not set(ALLOWED_PLACES) & set(OFF_CORRIDOR_PLACES)
+    assert off_corridor_places("Lahaul and Spiti police say stay in Manali.") == []
+    assert off_corridor_places("Drive on to Spiti, then Kaza; skip Rohtang.") == [
+        "Spiti",
+        "Kaza",
+        "Rohtang",
+    ]
+    assert off_corridor_places("Check billing with the hotel.") == []  # not Billing the town
+
+
+def test_notifier_failure_is_recorded_and_decision_kept(store):
+    report = run(store, [item(CLOSURE)], notifier=Recorder(fail=True))
+    assert report.alerted is False and any("telegram down" in e for e in report.errors)
+    assert store.latest_decision(TRIP_ID).alert_text == GOOD_PLAN.alert_text
+
+
+# --- report ------------------------------------------------------------------------------------
+
+
+def test_usage_and_cost_are_reported(store):
+    report = run(store, [item(CLOSURE), item("guide")])
+    by_model = {u.model_id: u for u in report.usage}
+    lite, pro = by_model["us.amazon.nova-2-lite-v1:0"], by_model["us.amazon.nova-pro-v1:0"]
+    assert (lite.calls, lite.input_tokens, lite.output_tokens) == (2, 2000, 200)
+    assert lite.approx_cost_usd == pytest.approx((2000 * 0.33 + 200 * 2.75) / 1e6)
+    assert pro.approx_cost_usd == pytest.approx((2000 * 0.80 + 200 * 3.20) / 1e6)
+    assert set(report.timings_s) == {"extract", "plan", "total"}
+    text = p.format_report(report)
+    assert "plan: model" in text and "us.amazon.nova-pro-v1:0: 1 call(s)" in text
+
+
+def test_approx_cost_unknown_model():
+    assert p.approx_cost("us.anthropic.something", 10, 10) is None
+    assert p.approx_cost("global.amazon.nova-2-lite-v1:0", 1_000_000, 0) == 0.33
