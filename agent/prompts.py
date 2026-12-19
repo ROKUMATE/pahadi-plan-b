@@ -2,7 +2,6 @@
 between calls (stable prefixes cache well). Item and page text always arrive as untrusted data.
 """
 
-from agent.places import ALLOWED_PLACES
 from shared.corridor import DISTRICT_SEGMENTS, SEGMENTS
 
 _SEGMENT_TABLE = "\n".join(
@@ -56,7 +55,7 @@ EXTRACT_BROWSE_HINT = (
     "page before deciding. If the page cannot be read, decide from the title alone."
 )
 
-PLAN_SYSTEM = f"""\
+PLAN_SYSTEM = """\
 You write a short road advisory for a family on a winter road trip along the corridor \
 Delhi → Manali → Atal Tunnel → Sissu/Keylong in Himachal Pradesh. You receive the trip, its \
 remaining days with the status of each road segment (avoid, caution, clear) in driving order, \
@@ -68,8 +67,9 @@ Write three fields:
 day and segment, for example "Sun 20 Dec, Atal Tunnel (N) → Sissu: ...". Say what the reports \
 say and who said it, written like "Kullu Police, 12 min ago".
 - plan_b: two to four concrete sentences: where to wait or stay, when to set out, or what to \
-do instead. Name ONLY these places: {", ".join(ALLOWED_PLACES)}. Do not suggest any other town, \
-pass or valley.
+do instead. Name ONLY places listed in places_you_may_name: their road is clear, or they are the \
+safe stop to wait in. Never suggest a place, activity or outing beyond a segment marked avoid or \
+caution, even a nearby one, and no other town, pass or valley.
 - hotel_request: if any day has hotel_change_needed, a short polite email body to the family's \
 hotel asking for help with that day's change (the date, what changes, thanks). The hotel is \
 where the activities say the family sleeps (a day trip that comes back means they sleep where \

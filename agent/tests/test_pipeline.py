@@ -333,9 +333,9 @@ def test_fallback_plan_uses_first_bad_segment_of_the_worst_day(store):
         "Police, 1 h ago). Plans for that day may need to change. Advisory only; follow police "
         "instructions."
     )
-    assert plan.plan_b.startswith("Avoid Solang → Atal Tunnel (S) until")
+    assert plan.plan_b.startswith("Wait in Solang and avoid the affected stretches until")
     assert "Wait in Solang" in plan.plan_b and plan.hotel_request is None
-    assert p.check_plan(plan) == []
+    assert p.check_plan(plan, decision.bands, p.safe_stops(days, decision, NOW)) == []
 
 
 @pytest.mark.parametrize("status", ["closed", "restricted_4x4", "one_way", "open", "unknown"])
@@ -556,3 +556,76 @@ def test_stale_signals_are_dropped():
     )
     kept, dropped = p.to_road_signals(item("x", minutes_ago=30), result, NOW)
     assert [s.segment_ids for s in kept] == [["SOL-ATS"]] and dropped == 1
+
+
+# --- Plan B only names places reachable over clear road ------------------------------------------
+
+
+def _amber_amber_red(store):
+    """The demo case: MNL-SOL and SOL-ATS amber, ATN-SIS red (shared/fixtures/decision.json)."""
+    trip, days = store.get_trip(TRIP_ID), store.get_trip_days(TRIP_ID)
+    bands = {**dict.fromkeys(p.SEGMENT_BY_ID, "green")}
+    bands |= {"MNL-SOL": "amber", "SOL-ATS": "amber", "ATN-SIS": "red"}
+    risks = {s: {"green": 0.0, "amber": 0.4, "red": 0.8}[b] for s, b in bands.items()}
+    decision = p.assess_trip(trip, days, [], [], NOW).model_copy(
+        update={"bands": bands, "segment_risks": risks}
+    )
+    return trip, days, decision
+
+
+def test_safe_stop_is_where_the_day_first_goes_wrong(store):
+    _, days, decision = _amber_amber_red(store)
+    assert p.safe_stops(days, decision, NOW) == ["Manali"]
+
+
+def test_plan_context_lists_only_green_reachable_places(store):
+    trip, days, decision = _amber_amber_red(store)
+    places = p.plan_context(trip, days, decision, NOW)["places_you_may_name"]
+    assert {"Manali", "Kullu", "Delhi"} <= set(places)
+    for gone in ("Solang", "Solang Nala", "Atal Tunnel", "Dhundhi", "Marhi", "Sissu", "Keylong"):
+        assert gone not in places
+
+
+def test_check_plan_rejects_a_place_behind_an_amber_segment(store):
+    _, days, decision = _amber_amber_red(store)
+    stops = p.safe_stops(days, decision, NOW)
+    solang = p.AlertPlan(
+        alert_text="Sun 20 Dec, Manali → Solang Nala: reports of trouble.",  # alert may name it
+        plan_b="Stay in Manali and spend Sunday at Solang Nala instead. Follow police advice.",
+    )
+    (problem,) = p.check_plan(solang, decision.bands, stops)
+    assert "Solang Nala" in problem and "places_you_may_name" in problem
+    ok = solang.model_copy(
+        update={"plan_b": "Stay in Manali on Sunday and check for updates. Follow police."}
+    )
+    assert p.check_plan(ok, decision.bands, stops) == []
+    assert p.check_plan(solang) == []  # no bands, no reachability check
+
+
+def test_planner_that_keeps_suggesting_solang_ends_in_the_template(store):
+    solang = GOOD_PLAN.model_copy(
+        update={"plan_b": "Stay in Manali and visit Solang Nala instead. Follow police."}
+    )
+    closure_amber = p.ExtractionResult(
+        is_road_status_report=True,
+        reason="r",
+        signals=[sig(["MNL-SOL"], "closed", source_type="police", confidence=0.5)],
+    )
+    plan = FakePlan(solang, solang)
+    report = run(
+        store,
+        [item(CLOSURE), item("Solang road one-way")],
+        extract=FakeExtract({CLOSURE: CLOSURE_RESULT, "Solang road one-way": closure_amber}),
+        plan=plan,
+    )
+    assert report.bands["MNL-SOL"] != "green"
+    assert report.plan_source == "fallback" and len(plan.calls) == 2
+    assert "Solang Nala" in plan.calls[1][1]  # retry feedback names the offending place
+    assert "Solang" not in report.plan_b and "Wait in Manali" in report.plan_b
+
+
+def test_template_never_names_a_blocked_place(store):
+    trip, days, decision = _amber_amber_red(store)
+    plan = p.fallback_plan(trip, days, decision, NOW)
+    assert p.check_plan(plan, decision.bands, p.safe_stops(days, decision, NOW)) == []
+    assert "Wait in Manali" in plan.plan_b and "Solang" not in plan.plan_b

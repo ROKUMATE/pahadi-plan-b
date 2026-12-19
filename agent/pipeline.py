@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
-from agent.places import off_corridor_places
+from agent.places import off_corridor_places, reachable_places, unreachable_mentions
 from agent.prompts import EXTRACT_BROWSE_HINT, EXTRACT_SYSTEM, PLAN_SYSTEM
 from agent.scoring import assess_trip, signal_risk, upcoming_segments, weather_risk
 from shared import config
@@ -433,6 +433,17 @@ def red_future_days(days: list[TripDay], decision: Decision, now: datetime) -> l
     ]
 
 
+def safe_stops(days: list[TripDay], decision: Decision, now: datetime) -> list[str]:
+    """Where to wait, per remaining day with trouble: the stop before its first bad segment."""
+    today = now.astimezone(IST).date()
+    stops = []
+    for d in days:
+        bad = [s for s in d.segment_ids if decision.bands.get(s, "green") != "green"]
+        if d.date >= today and bad and SAFE_STOP[bad[0]] not in stops:
+            stops.append(SAFE_STOP[bad[0]])
+    return stops
+
+
 def plan_context(
     trip: Trip,
     days: list[TripDay],
@@ -463,6 +474,8 @@ def plan_context(
         ],
         "reports": reports,
         "weather": forecasts,
+        # the only places plan_b may name: reached over clear road, or the safe stop to wait in
+        "places_you_may_name": reachable_places(decision.bands, safe_stops(days, decision, now)),
     }
 
 
@@ -512,8 +525,12 @@ def style_problems(field: str, text: str) -> list[str]:
     return problems
 
 
-def check_plan(plan: AlertPlan) -> list[str]:
-    """Problems that make a model-written plan unusable; empty means it's fine."""
+def check_plan(
+    plan: AlertPlan, bands: dict[str, str] | None = None, stops: list[str] | None = None
+) -> list[str]:
+    """Problems that make a model-written plan unusable; empty means it's fine. With ``bands``,
+    plan_b may also not name a place that is only reachable over an amber or red segment
+    (alert_text may: it has to name the affected stretch)."""
     problems = []
     if not plan.alert_text.strip():
         problems.append("alert_text is empty")
@@ -526,6 +543,12 @@ def check_plan(plan: AlertPlan) -> list[str]:
         problems.append(
             f"plan_b names places outside the corridor: {', '.join(off)}. "
             "Use only the places listed in the instructions."
+        )
+    blocked = unreachable_mentions(plan.plan_b, bands, stops or []) if bands else []
+    if blocked:
+        problems.append(
+            f"plan_b names places that are only reachable over a road with trouble: "
+            f"{', '.join(blocked)}. Name only places from places_you_may_name."
         )
     problems += style_problems("alert_text", plan.alert_text)
     problems += style_problems("plan_b", plan.plan_b)
@@ -580,10 +603,9 @@ def fallback_plan(
     day = next((d for d in days if d.date >= today and worst in d.segment_ids), None)
     first_bad = next((s for s in day.segment_ids if s in bad), worst) if day else worst
     when = day.date.strftime("%a %d %b") if day else "Coming days"
-    names = ", ".join(SEGMENT_BY_ID[s]["name"] for s in sorted(bad, key=_SEGMENT_ORDER.__getitem__))
-    plan_b = (
-        f"Avoid {names} until the police or the district administration report the road open. "
-        f"Wait in {SAFE_STOP[first_bad]} and check for updates before setting out. "
+    plan_b = (  # names only the safe stop: the stretches to avoid are named in alert_text
+        f"Wait in {SAFE_STOP[first_bad]} and avoid the affected stretches until the police or "
+        "the district administration report them open. Check for updates before setting out. "
         "Follow all police instructions."
     )
     for with_source in (True, False):  # a source name could itself trip the style check
@@ -593,7 +615,7 @@ def fallback_plan(
             "to change. Advisory only; follow police instructions."
         )
         plan = AlertPlan(alert_text=_one_line(alert, ALERT_MAX_CHARS), plan_b=plan_b)
-        if not check_plan(plan):
+        if not check_plan(plan, decision.bands, safe_stops(days, decision, now)):
             break
     return plan
 
@@ -610,6 +632,7 @@ def make_plan(
 ) -> tuple[AlertPlan, PlanSource]:
     """PLAN with a guard: validate, retry once with the problems, then fall back to a template."""
     context = plan_context(trip, days, decision, now, signals, weather)
+    stops = safe_stops(days, decision, now)
     feedback: str | None = None
     for source in ("model", "model_retry"):
         try:
@@ -620,7 +643,7 @@ def make_plan(
             report.errors.append(f"plan ({source}): {exc!r}"[:300])
             feedback = f"- the previous attempt failed: {type(exc).__name__}"
             continue
-        problems = check_plan(plan)
+        problems = check_plan(plan, decision.bands, stops)
         if not problems:
             return plan, source  # type: ignore[return-value]
         report.errors.append(f"plan ({source}) rejected: {'; '.join(problems)}"[:300])

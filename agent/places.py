@@ -8,6 +8,7 @@ deny-list guard against the likely mistakes, not a full gazetteer.
 """
 
 import re
+from collections.abc import Iterable
 
 from shared.corridor import DISTRICT_SEGMENTS, SEGMENTS
 
@@ -83,3 +84,56 @@ _OFF_CORRIDOR = re.compile(
 def off_corridor_places(text: str) -> list[str]:
     """Off-corridor place names mentioned in ``text``, deduplicated, in order of appearance."""
     return list(dict.fromkeys(_OFF_CORRIDOR.findall(_ALLOWED_PHRASES.sub(" ", text))))
+
+
+# --- Which corridor places a plan may name -------------------------------------------------------
+# A linear corridor: you reach a place by driving the segment that first contains it (counting
+# from Delhi). A plan may name a place only if every segment up to and including that one is green
+# in this decision, or the place is where the family is told to wait (the day's safe stop). Delhi,
+# where the corridor starts, is always fine.
+
+_NEVER_A_PLACE = {"NH44"}
+
+
+def _place_pattern(name: str) -> re.Pattern[str]:
+    words = r"[\s\-]+".join(re.escape(w) for w in name.split())
+    return re.compile(rf"(?<![0-9A-Za-z]){words}(?![0-9A-Za-z])", re.IGNORECASE)
+
+
+def _approach_segments() -> dict[str, str]:
+    approach: dict[str, str] = {}
+    for seg in SEGMENTS:
+        for place in _endpoints(seg["name"]) + seg["aliases"]:
+            if place not in _NEVER_A_PLACE and place != "Delhi":
+                approach.setdefault(place, seg["id"])
+    return approach
+
+
+APPROACH: dict[str, str] = _approach_segments()  # place -> segment you drive to get there
+_PLACE_PATTERNS = {place: _place_pattern(place) for place in APPROACH}
+
+
+def reachable_places(bands: dict[str, str], safe_stops: Iterable[str] = ()) -> list[str]:
+    """Places a plan may name: reached before the first amber/red segment, or a safe stop.
+
+    The corridor is a single road, so a place behind a bad segment is as unreachable as the
+    bad segment itself, even when its own segment is green (Keylong behind a closed Sissu road).
+    """
+    order = {seg["id"]: i for i, seg in enumerate(SEGMENTS)}
+    first_bad = min((order[s] for s, band in bands.items() if band != "green"), default=len(order))
+    stops = set(safe_stops)
+    return ["Delhi"] + [
+        place for place, seg in APPROACH.items() if order[seg] < first_bad or place in stops
+    ]
+
+
+def unreachable_mentions(
+    text: str, bands: dict[str, str], safe_stops: Iterable[str] = ()
+) -> list[str]:
+    """Corridor places in ``text`` that can only be reached over an amber or red segment."""
+    ok = set(reachable_places(bands, safe_stops))
+    return [
+        place
+        for place, pattern in _PLACE_PATTERNS.items()
+        if place not in ok and pattern.search(text)
+    ]

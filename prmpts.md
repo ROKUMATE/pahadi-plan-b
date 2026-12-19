@@ -9,15 +9,15 @@ git checkout main && git merge --ff-only <prev-branch> && git push origin main
 git checkout -b <new-branch>
 ```
 
-| # | Prompt | Branch | When |
-|---|---|---|---|
-| P0 | CLAUDE.md handoff (run first on the new account) | main | now |
-| P4 | Polish + api + deploy | a/deploy | Sat evening |
-| P4b | Only if P4 stops on the AgentCore CDK construct | a/deploy | if needed |
-| P4c | Debug template (anything fails after deploy) | same | if needed |
-| P5 | Web app + itinerary parser + Amplify | a/web | Sun morning |
-| P6 | Demo hardening + docs + writeup | a/docs | Sun afternoon |
-| P7 | Final submission check (repo goes public) | main | Sun ~9 pm |
+| #   | Prompt                                           | Branch   | When          |
+| --- | ------------------------------------------------ | -------- | ------------- |
+| P0  | CLAUDE.md handoff (run first on the new account) | main     | now           |
+| P4  | Polish + api + deploy                            | a/deploy | Sat evening   |
+| P4b | Only if P4 stops on the AgentCore CDK construct  | a/deploy | if needed     |
+| P4c | Debug template (anything fails after deploy)     | same     | if needed     |
+| P5  | Web app + itinerary parser + Amplify             | a/web    | Sun morning   |
+| P6  | Demo hardening + docs + writeup                  | a/docs   | Sun afternoon |
+| P7  | Final submission check (repo goes public)        | main     | Sun ~9 pm     |
 
 If a model isn't available on the other account, use **Sonnet 5.5 at effort xhigh** in place of Opus 5.5.
 
@@ -73,7 +73,7 @@ Commit it as "docs: CLAUDE.md handoff context" on main. Don't push.
 
 **Model:** Opus 5.5 · **Mode:** plan mode · **Effort:** high
 
-````
+```
 Context: pahadi-plan-b, branch a/deploy. Read CLAUDE.md, README, shared/, agent/,
 collector/, api/, infra/ first. AWS_PROFILE=ppb (IAM admin), project region
 PPB_REGION=us-east-1 via shared/config.py. Run AWS commands through `zsh -ic` if env vars
@@ -166,7 +166,7 @@ Then tell me to tap the buttons in Telegram, and verify the draft flipped to SEN
 - ruff/format/pytest clean. No secrets in code, logs or commits.
 - Report: stack outputs, what you deployed, smoke-test results, CloudWatch log excerpts on
   failure, and the command to pause the scheduler.
-````
+```
 
 ---
 
@@ -218,7 +218,7 @@ secret) or widen IAM to "*" to make it pass. Commit the fix on the current branc
 
 **Model:** Sonnet 5.5 · **Mode:** plan mode · **Effort:** high
 
-````
+```
 Context: pahadi-plan-b, branch a/web. Read CLAUDE.md, docs/api.md, shared/schemas.py,
 shared/corridor.py, api/handler.py first. The backend is deployed; API URL is in the
 ApiStack output (read it with aws cloudformation describe-stacks, region PPB_REGION).
@@ -281,7 +281,7 @@ tools venv if available; otherwise tell me to take them).
 
 Commits on a/web: (1) parse endpoint, (2) web app, (3) Amplify deploy script. Don't push.
 Report the Amplify URL, the API URL, and anything that's mocked.
-````
+```
 
 ---
 
@@ -289,7 +289,7 @@ Report the Amplify URL, the API URL, and anything that's mocked.
 
 **Model:** Sonnet 5.5 · **Mode:** auto-accept edits · **Effort:** medium
 
-````
+```
 Context: pahadi-plan-b, branch a/docs. Read CLAUDE.md, README, every docs/ file, stack
 outputs. Everything is deployed. Goal: make the demo repeatable and the repo/writeup
 judge-ready. Judging criteria: Idea and impact, Built on AWS, Design and usability, The
@@ -341,7 +341,7 @@ article) → timeline fills → Telegram alert on phone → tap "Ask hotel" → 
 console URLs (region us-east-1, resource names from stack outputs) for each console shot.
 
 Commits on a/docs, one per section. Don't push. Paste the README's first 40 lines.
-````
+```
 
 ---
 
