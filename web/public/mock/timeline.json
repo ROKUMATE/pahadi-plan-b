@@ -27,7 +27,8 @@
       },
       "changed": true,
       "alerted": true,
-      "plan_source": "model",
+      "plan_source": "model_retry",
+      "plan_notes": ["Model plan rejected: named Sissu, which is blocked."],
       "draft_id": "drf-fam-manali-dec26-001",
       "models": ["us.amazon.nova-2-lite-v1:0", "us.amazon.nova-pro-v1:0"],
       "tokens": {
@@ -108,6 +109,7 @@
       "changed": false,
       "alerted": false,
       "plan_source": null,
+      "plan_notes": ["Model plan rejected: named Sissu, which is blocked."],
       "draft_id": null,
       "models": ["us.amazon.nova-2-lite-v1:0"],
       "tokens": {

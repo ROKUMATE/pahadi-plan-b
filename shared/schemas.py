@@ -161,6 +161,10 @@ class RunRecord(_Contract):
     changed: bool = False
     alerted: bool = False
     plan_source: Literal["model", "model_retry", "fallback"] | None = None
+    # why a model plan was refused by the guardrail ("Model plan rejected: named Sissu, ...")
+    plan_notes: list[Annotated[str, Field(max_length=160)]] = Field(
+        default_factory=list, max_length=4
+    )
     draft_id: str | None = None
     models: list[str] = Field(default_factory=list)
     tokens: TokenUsage = Field(default_factory=TokenUsage)

@@ -53,6 +53,7 @@ export interface RunRecord {
   changed: boolean;
   alerted: boolean;
   plan_source: "model" | "model_retry" | "fallback" | null;
+  plan_notes?: string[];
   draft_id: string | null;
   models: string[];
   tokens: { input: number; output: number };

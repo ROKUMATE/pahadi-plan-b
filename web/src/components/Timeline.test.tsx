@@ -34,5 +34,9 @@ describe("Timeline", () => {
     expect(
       screen.getByText("4x4 only · news, 30 min ago · 18 cm snow forecast"),
     ).toBeInTheDocument();
+    // the guardrail's rejection shows in the run's why
+    expect(
+      screen.getByText("Model plan rejected: named Sissu, which is blocked."),
+    ).toBeInTheDocument();
   });
 });

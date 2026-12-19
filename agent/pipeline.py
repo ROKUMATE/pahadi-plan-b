@@ -24,7 +24,13 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
-from agent.places import off_corridor_places, reachable_places, unreachable_mentions
+from agent.places import (
+    mask_unreachable,
+    off_corridor_places,
+    reachable_places,
+    trouble_word,
+    unreachable_mentions,
+)
 from agent.prompts import EXTRACT_BROWSE_HINT, EXTRACT_SYSTEM, PLAN_SYSTEM
 from agent.scoring import assess_trip, signal_risk, upcoming_segments, weather_risk
 from shared import config
@@ -54,6 +60,7 @@ MAX_ITEMS = 10  # extraction calls per run
 SIGNAL_LOOKBACK = timedelta(hours=48)
 FUTURE_SLACK = timedelta(minutes=10)  # reported_at further ahead than this is not trusted
 ALERT_MAX_CHARS = 400
+TICK_MINUTES = 30  # the collector schedule: rate(30 minutes)
 EVIDENCE_MAX_CHARS = 200
 HOTEL_EMAIL_ENV = "DEMO_HOTEL_EMAIL"
 HOTEL_EMAIL_PLACEHOLDER = "hotel@example.com"
@@ -143,6 +150,7 @@ class RunReport(BaseModel):
     items: list[ItemOutcome] = Field(default_factory=list)
     usage: list[ModelUsage] = Field(default_factory=list)
     articles_opened: int = 0
+    plan_notes: list[str] = Field(default_factory=list)  # why a model plan was rejected
     timings_s: dict[str, float] = Field(default_factory=dict)
     errors: list[str] = Field(default_factory=list)
 
@@ -455,6 +463,49 @@ def safe_stops(days: list[TripDay], decision: Decision, now: datetime) -> list[s
     return stops
 
 
+def next_check(trigger: str, now: datetime) -> str:
+    """When the agent looks again, in IST. A scheduled run happens on a tick, so the next one is
+    exactly one period away; a replay can land anywhere in the period, so "by" is the honest
+    word."""
+    at = (now + timedelta(minutes=TICK_MINUTES)).astimezone(IST)
+    return f"{'by' if trigger == 'replay' else 'at'} {at:%H:%M} IST"
+
+
+def _later_clear_day(days: list[TripDay], decision: Decision, after: TripDay) -> TripDay | None:
+    """The first day after ``after`` whose planned roads are all clear: a swap candidate."""
+    return next(
+        (
+            d
+            for d in days
+            if d.date > after.date and all(decision.bands.get(s) == "green" for s in d.segment_ids)
+        ),
+        None,
+    )
+
+
+def affected_plans(days: list[TripDay], decision: Decision, now: datetime) -> list[dict]:
+    """The remaining planned activities that run into trouble, for the PLAN step. The activity is
+    shown with places the plan may not name masked out ("Snow day at [affected place]")."""
+    today = now.astimezone(IST).date()
+    stops = safe_stops(days, decision, now)
+    plans = []
+    for d in days:
+        bad = [s for s in d.segment_ids if decision.bands.get(s, "green") != "green"]
+        if d.date < today or not bad:
+            continue
+        plan: dict[str, Any] = {
+            "day": d.date.strftime("%a %d %b"),
+            "refer_to_it_as": f"{d.date:%A}'s plan",
+            "planned": mask_unreachable(d.activity, decision.bands, stops),
+            "wait_in": SAFE_STOP[bad[0]],
+        }
+        swap = _later_clear_day(days, decision, d)
+        if swap:
+            plan["swap_with"] = f"{swap.date:%A}'s plan (clear road)"
+        plans.append(plan)
+    return plans
+
+
 def plan_context(
     trip: Trip,
     days: list[TripDay],
@@ -462,6 +513,7 @@ def plan_context(
     now: datetime,
     signals: list[RoadSignal] = (),
     weather: list[WeatherSnapshot] = (),
+    trigger: str = "news",
 ) -> dict:
     """What the PLAN step sees, all in plain words (no ids, codes or numbers it could echo):
     the remaining days with a status per segment and a safe stop, the newest reports on affected
@@ -483,6 +535,8 @@ def plan_context(
         "remaining_days": [
             _day_context(d, decision, d.date in hotel_days) for d in days if d.date >= today
         ],
+        "affected_plans": affected_plans(days, decision, now),
+        "next_check": next_check(trigger, now),
         "reports": reports,
         "weather": forecasts,
         # the only places plan_b may name: reached over clear road, or the safe stop to wait in
@@ -598,6 +652,10 @@ def _worst_condition(
     return "risky conditions reported"
 
 
+def _names(seg_ids: list[str]) -> str:
+    return ", ".join(SEGMENT_BY_ID[s]["name"] for s in seg_ids)
+
+
 def fallback_plan(
     trip: Trip,
     days: list[TripDay],
@@ -605,30 +663,87 @@ def fallback_plan(
     now: datetime,
     signals: list[RoadSignal] = (),
     weather: list[WeatherSnapshot] = (),
+    trigger: str = "news",
 ) -> AlertPlan:
-    """Deterministic advisory used when the model's plan fails twice. It follows the same style
-    rules as the model (check_plan passes): plain words, sources as "who, when", no certainty."""
+    """Deterministic advisory used when the model's plan fails twice. Still specific: it names
+    the affected day and activity and the stretches to avoid (alert_text may), tells the family
+    where to wait, when the agent looks again and what to do if the road reopens or not. plan_b
+    names only the safe stop, so it passes the same reachability check as a model plan."""
     bad = [s for s in decision.bands if decision.bands[s] != "green"]
     worst = max(bad, key=lambda s: (decision.segment_risks[s], -_SEGMENT_ORDER[s]))
     today = now.astimezone(IST).date()
     day = next((d for d in days if d.date >= today and worst in d.segment_ids), None)
     first_bad = next((s for s in day.segment_ids if s in bad), worst) if day else worst
+    stop = SAFE_STOP[first_bad]
     when = day.date.strftime("%a %d %b") if day else "Coming days"
-    plan_b = (  # names only the safe stop: the stretches to avoid are named in alert_text
-        f"Wait in {SAFE_STOP[first_bad]} and avoid the affected stretches until the police or "
-        "the district administration report them open. Check for updates before setting out. "
-        "Follow all police instructions."
+    its = f"{day.date:%A}'s plan" if day else "the affected plan"
+    checks = next_check(trigger, now)
+    swap = _later_clear_day(days, decision, day) if day else None
+    otherwise = (
+        f"swap it with {swap.date:%A}'s plan, which uses only clear road"
+        if swap
+        else f"stay in {stop} and move it to another day"
     )
-    for with_source in (True, False):  # a source name could itself trip the style check
-        condition = _worst_condition(worst, trip.vehicle, signals, weather, now, with_source)
-        alert = (
-            f"{when}, {SEGMENT_BY_ID[worst]['name']}: {condition}. Plans for that day may need "
-            "to change. Advisory only; follow police instructions."
-        )
-        plan = AlertPlan(alert_text=_one_line(alert, ALERT_MAX_CHARS), plan_b=plan_b)
-        if not check_plan(plan, decision.bands, safe_stops(days, decision, now)):
-            break
+    plan_b = (
+        f"Wait in {stop} for now and keep {its} on hold. The agent checks again {checks}: if the "
+        f"police or district administration report the road beyond {stop} open by then, you can "
+        f"still go ahead with {its}; otherwise {otherwise}. Follow all police instructions."
+    )
+    on_day = [s for s in (day.segment_ids if day else bad) if s in bad and s != worst]
+    avoid = [s for s in on_day if decision.bands[s] == "red"]
+    care = [s for s in on_day if decision.bands[s] == "amber"]
+    plan = AlertPlan(alert_text="", plan_b=plan_b)
+    # fullest wording first; a source name or the family's own activity text could itself trip the
+    # style check, so drop them one at a time until it passes
+    for with_activity in (True, False):
+        for with_source in (True, False):
+            condition = _worst_condition(worst, trip.vehicle, signals, weather, now, with_source)
+            parts = [f"{when}, {SEGMENT_BY_ID[worst]['name']}: {condition}."]
+            if day and with_activity:
+                parts.append(
+                    f"Your plan for that day (“{_one_line(day.activity, 90)}”) may need to change."
+                )
+            else:
+                parts.append("Plans for that day may need to change.")
+            if avoid:
+                parts.append(f"Also avoid: {_names(avoid)}.")
+            if care:
+                parts.append(f"Take care on: {_names(care)}.")
+            parts.append("Advisory only; follow police instructions.")
+            alert = " ".join(parts)
+            if len(alert) > ALERT_MAX_CHARS:  # many stretches: keep the facts, drop the extras
+                alert = " ".join(parts[:2] + parts[-1:])
+            plan = AlertPlan(alert_text=_one_line(alert, ALERT_MAX_CHARS), plan_b=plan_b)
+            if not check_plan(plan, decision.bands, safe_stops(days, decision, now)):
+                return plan
     return plan
+
+
+def rejection_reasons(plan: AlertPlan, bands: dict[str, str], stops: list[str]) -> str:
+    """A short, plain statement of why check_plan refused a plan, for the run record: "named
+    Sissu, which is blocked". Mirrors check_plan's rules; the full text goes to the log."""
+    reasons = []
+    if not plan.alert_text.strip() or not plan.plan_b.strip():
+        reasons.append("left a field empty")
+    if len(plan.alert_text) > ALERT_MAX_CHARS:
+        reasons.append("alert was over 400 characters")
+    blocked = unreachable_mentions(plan.plan_b, bands, stops)
+    # "Solang Nala" also matches the alias "Solang": report the longer name only
+    blocked = [pl for pl in blocked if not any(pl != o and pl in o for o in blocked)]
+    for word in ("blocked", "affected"):
+        names = [pl for pl in blocked if trouble_word(pl, bands) == word]
+        if names:
+            verb = "is" if len(names) == 1 else "are"
+            reasons.append(f"named {' and '.join(names)}, which {verb} {word}")
+    off = off_corridor_places(plan.plan_b)
+    if off:
+        reasons.append(f"named {' and '.join(off)}, off the corridor")
+    styled = style_problems("alert_text", plan.alert_text) + style_problems("plan_b", plan.plan_b)
+    if any("internal codes" in p for p in styled):
+        reasons.append("used internal codes")
+    if any("too certain" in p for p in styled):
+        reasons.append("sounded too certain")
+    return "; ".join(reasons) or "failed the style check"
 
 
 def make_plan(
@@ -641,25 +756,32 @@ def make_plan(
     signals: list[RoadSignal] = (),
     weather: list[WeatherSnapshot] = (),
 ) -> tuple[AlertPlan, PlanSource]:
-    """PLAN with a guard: validate, retry once with the problems, then fall back to a template."""
-    context = plan_context(trip, days, decision, now, signals, weather)
+    """PLAN with a guard: validate, retry once with the problems, then fall back to a template.
+    Each rejection is noted in ``report.plan_notes`` so the timeline can show the guardrail."""
+    context = plan_context(trip, days, decision, now, signals, weather, report.trigger)
     stops = safe_stops(days, decision, now)
     feedback: str | None = None
-    for source in ("model", "model_retry"):
+    for source, label in (("model", "Model plan"), ("model_retry", "Retry")):
         try:
             plan, usage = planner(context, feedback)
             _add_usage(report, usage)
         except Exception as exc:
             logger.exception("plan step failed")
             report.errors.append(f"plan ({source}): {exc!r}"[:300])
+            report.plan_notes.append(f"{label} failed: {type(exc).__name__}.")
             feedback = f"- the previous attempt failed: {type(exc).__name__}"
             continue
         problems = check_plan(plan, decision.bands, stops)
         if not problems:
             return plan, source  # type: ignore[return-value]
         report.errors.append(f"plan ({source}) rejected: {'; '.join(problems)}"[:300])
+        report.plan_notes.append(
+            f"{label} rejected: {rejection_reasons(plan, decision.bands, stops)}."
+        )
         feedback = "\n".join(f"- {p}" for p in problems)
-    return fallback_plan(trip, days, decision, now, signals, weather), "fallback"
+    report.plan_notes.append("Used the safe template instead.")
+    plan = fallback_plan(trip, days, decision, now, signals, weather, report.trigger)
+    return plan, "fallback"
 
 
 def hotel_request_text(
@@ -834,6 +956,7 @@ def run_record(report: RunReport, at: datetime) -> RunRecord:
         changed=report.changed,
         alerted=report.alerted,
         plan_source=report.plan_source,
+        plan_notes=[_one_line(n, 160) for n in report.plan_notes][:4],
         draft_id=report.draft_id,
         models=[u.model_id for u in report.usage],
         tokens={

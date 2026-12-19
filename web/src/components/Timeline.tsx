@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Search,
   Send,
+  ShieldCheck,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -220,6 +221,19 @@ function Why({ run, decision }: { run?: RunRecord; decision?: Decision }) {
               {skipped.map((s) => (
                 <li key={s.title}>
                   Skipped “{s.title}”: {s.reason}
+                </li>
+              ))}
+              {(run?.plan_notes ?? []).map((note) => (
+                <li
+                  key={note}
+                  className="flex items-start gap-1.5 text-snow/90"
+                >
+                  <ShieldCheck
+                    size={13}
+                    className="mt-0.5 shrink-0 text-glacier"
+                    aria-hidden="true"
+                  />
+                  {note}
                 </li>
               ))}
               {bad.length === 0 && skipped.length === 0 && (

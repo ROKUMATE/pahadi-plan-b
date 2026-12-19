@@ -297,10 +297,15 @@ def test_plan_falls_back_to_template_after_two_failures(store):
     (_, decision, draft) = notifier.alerts[0]
     assert decision.alert_text == (
         "Sun 20 Dec, Atal Tunnel (N) → Sissu: reported closed (Lahaul-Spiti Police, 10 min ago). "
-        "Plans for that day may need to change. Advisory only; follow police instructions."
+        "Your plan for that day (“Snow day at Sissu via the Atal Tunnel, back to Manali by "
+        "evening”) may need to change. Advisory only; follow police instructions."
     )
     assert p.check_plan(p.AlertPlan(alert_text=decision.alert_text, plan_b=decision.plan_b)) == []
     assert "Wait in Solang" in decision.plan_b
+    # the model failed twice: the record says why, and that the template was used
+    assert report.plan_notes[-1] == "Used the safe template instead."
+    assert report.plan_notes[0] == "Model plan rejected: alert was over 400 characters."
+    assert report.plan_notes[1] == "Retry failed: RuntimeError."
     # the hotel draft is a rule (Sunday is a future red day); the template words it
     assert draft is not None and report.draft_id == draft.draft_id
     assert draft.body.startswith("Hello,") and "Sun 20 Dec" in draft.body
@@ -330,10 +335,10 @@ def test_fallback_plan_uses_first_bad_segment_of_the_worst_day(store):
     plan = p.fallback_plan(trip, days, decision, NOW, one_way)
     assert plan.alert_text == (
         "Sun 20 Dec, Solang → Atal Tunnel (S): reported one-way traffic only (Lahaul-Spiti "
-        "Police, 1 h ago). Plans for that day may need to change. Advisory only; follow police "
-        "instructions."
+        "Police, 1 h ago). Your plan for that day (“Snow day at Sissu via the Atal Tunnel, back "
+        "to Manali by evening”) may need to change. Advisory only; follow police instructions."
     )
-    assert plan.plan_b.startswith("Wait in Solang and avoid the affected stretches until")
+    assert plan.plan_b.startswith("Wait in Solang for now and keep Sunday's plan on hold.")
     assert "Wait in Solang" in plan.plan_b and plan.hotel_request is None
     assert p.check_plan(plan, decision.bands, p.safe_stops(days, decision, NOW)) == []
 
@@ -694,3 +699,98 @@ def test_articles_opened_is_counted_from_tool_metrics():
     report = p.RunReport(trip_id="t", trigger="news")
     p._add_usage(report, p.Usage("m", 1, 1, 1, 0.1, articles_opened=2))
     assert report.articles_opened == 2
+
+
+# --- a plan that is useful: context, examples, template, notes ---------------------------------
+
+
+def test_plan_context_masks_blocked_places_and_names_affected_plans(store):
+    trip, days, decision = _amber_amber_red(store)
+    ctx = p.plan_context(trip, days, decision, NOW, trigger="news")
+    sunday, monday = ctx["affected_plans"]
+    assert sunday["refer_to_it_as"] == "Sunday's plan" and sunday["wait_in"] == "Manali"
+    # the activity text is shown without the places the plan may not name
+    assert sunday["planned"] == (
+        "Snow day at [affected place] via the [affected place], back to Manali by evening"
+    )
+    assert "Solang" not in monday["planned"] and "[affected place]" in monday["planned"]
+    assert sunday["swap_with"] == "Tuesday's plan (clear road)"  # the first all-clear later day
+    assert ctx["next_check"] == "at 16:00 IST"  # NOW is 15:30 IST; a tick is 30 min away
+
+
+def test_next_check_is_an_upper_bound_after_a_replay():
+    assert p.next_check("replay", NOW) == "by 16:00 IST"
+    assert p.next_check("news", NOW) == "at 16:00 IST"
+
+
+def test_the_prompt_examples_pass_the_guard():
+    """The two few-shot plans in PLAN_SYSTEM must obey the rules they teach."""
+    from agent.prompts import (
+        EXAMPLE_A_ALERT,
+        EXAMPLE_A_PLAN_B,
+        EXAMPLE_B_ALERT,
+        EXAMPLE_B_PLAN_B,
+        PLAN_SYSTEM,
+    )
+
+    green = dict.fromkeys(p.SEGMENT_BY_ID, "green")
+    a_bands = green | {"MANDI-KUL": "red"}  # Mandi is the stop
+    b_bands = green | {"SOL-ATS": "amber"}  # Solang is the stop
+    for alert, text, bands, stops in (
+        (EXAMPLE_A_ALERT, EXAMPLE_A_PLAN_B, a_bands, ["Mandi"]),
+        (EXAMPLE_B_ALERT, EXAMPLE_B_PLAN_B, b_bands, ["Solang"]),
+    ):
+        plan = p.AlertPlan(alert_text=alert, plan_b=text)
+        assert p.check_plan(plan, bands, stops) == []  # incl. the 400-character alert limit
+        assert text in PLAN_SYSTEM and alert in PLAN_SYSTEM
+
+
+def test_template_is_specific_and_conditional(store):
+    trip, days, decision = _amber_amber_red(store)
+    plan = p.fallback_plan(trip, days, decision, NOW, trigger="replay")
+    assert plan.plan_b == (
+        "Wait in Manali for now and keep Sunday's plan on hold. The agent checks again by 16:00 "
+        "IST: if the police or district administration report the road beyond Manali open by "
+        "then, you can still go ahead with Sunday's plan; otherwise swap it with Tuesday's plan, "
+        "which uses only clear road. Follow all police instructions."
+    )
+    # the alert names the activity and the other stretches to take care on; plan_b names only Manali
+    assert "Snow day at Sissu" in plan.alert_text
+    assert "Take care on: Manali → Solang Nala, Solang → Atal Tunnel (S)." in plan.alert_text
+    assert len(plan.alert_text) <= 400
+
+
+def test_template_without_a_clear_day_to_swap_stays_put(store):
+    trip, days, decision = _amber_amber_red(store)
+    days = [d for d in days if d.date != date(2026, 12, 22)]  # drop the only all-clear day
+    plan = p.fallback_plan(trip, days, decision, NOW)
+    assert "otherwise stay in Manali and move it to another day." in plan.plan_b
+
+
+def test_rejection_reasons_are_plain_and_land_in_the_run_record(store):
+    solang = GOOD_PLAN.model_copy(
+        update={"plan_b": "Stay in Manali and visit Solang Nala and Sissu instead."}
+    )
+    closure_red = p.ExtractionResult(
+        is_road_status_report=True, reason="r", signals=[sig(["MNL-SOL"], "closed")]
+    )
+    plan = FakePlan(solang, solang)
+    report = run(
+        store,
+        [item("Solang road closed")],
+        extract=FakeExtract({"Solang road closed": closure_red}),
+        plan=plan,
+    )
+    assert report.plan_source == "fallback"
+    assert report.plan_notes == [
+        "Model plan rejected: named Solang Nala and Sissu, which are blocked.",
+        "Retry rejected: named Solang Nala and Sissu, which are blocked.",
+        "Used the safe template instead.",
+    ]
+    (rec,) = store.list_runs(TRIP_ID)
+    assert rec.plan_notes == report.plan_notes
+
+
+def test_a_clean_model_plan_leaves_no_notes(store):
+    report = run(store, [item(CLOSURE)], extract=FakeExtract({CLOSURE: CLOSURE_RESULT}))
+    assert report.plan_source == "model" and report.plan_notes == []

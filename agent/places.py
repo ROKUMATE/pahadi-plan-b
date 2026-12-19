@@ -137,3 +137,28 @@ def unreachable_mentions(
         for place, pattern in _PLACE_PATTERNS.items()
         if place not in ok and pattern.search(text)
     ]
+
+
+def mask_unreachable(
+    text: str,
+    bands: dict[str, str],
+    safe_stops: Iterable[str] = (),
+    token: str = "[affected place]",
+) -> str:
+    """``text`` with every place that is only reachable over trouble replaced by ``token``.
+
+    Used on a day's planned activity ("Snow day at Sissu ...") before the planner sees it, so
+    the model is not handed the very names its plan is forbidden to use.
+    """
+    ok = set(reachable_places(bands, safe_stops))
+    for place in sorted(_PLACE_PATTERNS, key=len, reverse=True):  # "Solang Nala" before "Solang"
+        if place not in ok:
+            text = _PLACE_PATTERNS[place].sub(token, text)
+    return text
+
+
+def trouble_word(place: str, bands: dict[str, str]) -> str:
+    """'blocked' if a red segment lies on the way to ``place``, else 'affected'."""
+    stop_at = next((i for i, seg in enumerate(SEGMENTS) if seg["id"] == APPROACH.get(place)), -1)
+    reds = (bands.get(seg["id"]) == "red" for seg in SEGMENTS[: stop_at + 1])
+    return "blocked" if any(reds) else "affected"
