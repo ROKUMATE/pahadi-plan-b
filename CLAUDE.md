@@ -1,0 +1,141 @@
+# CLAUDE.md: Pahadi Plan B
+
+Read this first. It is the handoff context for a new session. README.md has setup detail,
+`docs/api.md` the HTTP contract, `prmpts.md` the remaining prompts (P5–P7).
+
+## 1. What this is
+
+WeMakeDevs × AWS Winter Hacks entry. **Deadline: midnight IST Sun 20 Dec 2026. Feature freeze:
+Sun 20 Dec 6 pm IST.** An agent watches a family's winter road trip on the Delhi → Manali →
+Atal Tunnel → Sissu/Keylong corridor. It reads weather, official alerts and news, scores risk per
+road segment, and sends a Telegram alert with a Plan B. Anything addressed to a third party (the
+hotel) is only a draft until a human taps "approve" in Telegram.
+
+## 2. Deployed architecture (us-east-1, 4 CDK stacks in `infra/`)
+
+| Stack          | What                                                                                                                                     |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `PpbCore`      | DynamoDB single table (PK/SK, ttl), S3 bucket, secrets `ppb/telegram-bot-token` (set by hand) and `ppb/telegram-webhook-secret` (generated) |
+| `PpbAgent`     | arm64 container from `agent/Dockerfile` as an AgentCore Runtime (`aws_bedrockagentcore.CfnRuntime`, L1), role, ARN in SSM `/ppb/agent-runtime-arn` |
+| `PpbCollector` | Lambda (py3.12 arm64, 3 min, 512 MB) + EventBridge Scheduler `rate(30 minutes)`, context flag `scheduleEnabled` (default true)           |
+| `PpbApi`       | HTTP API + Lambda (`api.handler.handler`), CORS `*`, stage throttle 5 rps / burst 10                                                      |
+
+Flow:
+
+1. Collector tick fetches SACHET, IMD CAP, 3 Google News queries and Open-Meteo weather, dedupes
+   (`SEEN#` markers), and invokes the agent runtime once per active trip that has a new relevant item
+   or heavy forecast snow.
+2. Agent (`agent/pipeline.py`, Strands): Nova 2 Lite extracts `RoadSignal`s per item (at most 10),
+   then deterministic `agent/scoring.py::assess_trip` scores each segment, then Nova Pro writes
+   `alert_text` and `plan_b` (only when a band changed to amber/red). The plan is checked
+   (`style_problems`, `agent/places.py` off-corridor check), retried once with the problems listed,
+   else replaced by a template that follows the same rules.
+3. It writes a `Decision` (and a `Draft` when the rule below fires) to DynamoDB, returns a
+   `RunReport` (logged, **not persisted**; there is no `RUN#` key), and sends the Telegram alert
+   with buttons: ✅ Got it (`ack:<trip>:<ts>`), 📨 Ask hotel (`approve:<draft_id>`), ❌ Ignore
+   (`ignore:<draft_id|ts>`).
+4. Telegram → `POST /telegram/webhook` (header `X-Telegram-Bot-Api-Secret-Token` must match the
+   secret) → `api/telegram.py` → on approve: claim the draft PENDING→SENT (conditional update), send
+   via SES (`api/ses.py`), edit the message.
+5. Replay: `POST /replay {"trip_id"}` → async-invoke the collector Lambda with
+   `{"mode":"replay","trip_id":...}` → it feeds `replay/items.json` (re-dated to the last 20 min)
+   to the agent. Nothing is marked seen, but a repeat on the same trip finds an unchanged decision
+   and sends no alert.
+
+## 3. Live facts
+
+- API: `https://ehhj62xyke.execute-api.us-east-1.amazonaws.com` (`/trips`, `/trips/{id}`,
+  `/trips/{id}/timeline`, `/replay`, `/telegram/webhook`). Demo trip id: `fam-manali-dec26`.
+- Stack outputs: `aws cloudformation describe-stacks --stack-name PpbApi --region us-east-1
+  --query 'Stacks[0].Outputs'` (also `PpbCore`, `PpbAgent`, `PpbCollector`). Logs: collector
+  `PpbCollector-Logs…`, API `PpbApi-Logs…`, agent `/aws/bedrock-agentcore/runtimes/ppb_agent-…-DEFAULT`.
+- **Pause the 30-minute tick** (it spends Bedrock tokens):
+  `cd infra && npx -y aws-cdk@2 deploy PpbCollector --exclusively -c scheduleEnabled=false`
+  (re-enable with `=true`).
+- **Re-demo**: run `python scripts/seed_demo_trip.py` first (day 1 = today IST), then
+  `curl -X POST $API/replay -H 'content-type: application/json' -d '{"trip_id":"fam-manali-dec26"}'`.
+- SES is in sandbox: `SENDER_EMAIL` and `DEMO_HOTEL_EMAIL` are verified identities and are baked
+  into the API Lambda env at deploy (`-c senderEmail=… -c hotelEmail=…`, or the env vars).
+
+## 4. Hard decisions (don't change without asking)
+
+- **Region** is pinned in `shared/config.py` (`PPB_REGION`, default `us-east-1`) and every boto3
+  client, Bedrock model, browser session and the CDK env gets it explicitly. The CLI default
+  profile region is `ap-south-1`: never rely on it. `shared/tests/test_region.py` guards this.
+- **Credentials**: `AWS_PROFILE=ppb` (IAM user, AdministratorAccess), never root.
+- **Models: Nova only** (Sonnet is unavailable): `EXTRACT_MODEL_ID` = `us.amazon.nova-2-lite-v1:0`,
+  `PLAN_MODEL_ID` = `us.amazon.nova-pro-v1:0`, both env-swappable. No temperature tuning needed.
+- **Never store article text.** Evidence is a one-line paraphrase (≤ 200 chars). Replay items are
+  written in our own words. `read_article` output is untrusted and never persisted.
+- **The hotel draft is a rule, not an LLM choice**: a Draft is created iff a *future* day's planned
+  activity uses a segment that is red in this decision. The LLM only words it (template if it returns
+  None or codes). The agent never sends to third parties.
+- **Alert text** has no internal codes (`restricted_4x4`, `one_way`, segment ids, "2wd"), no
+  confidence numbers, no overconfident phrases ("cannot", "will not be able", "impossible",
+  "guaranteed"). Sources read like "Kullu Police, 12 min ago". Plan B uses only corridor places and
+  suggests no alternative route.
+- **Confidence is snapped to {0.5, 0.7, 0.9}** before scoring. Items older than 48 h are dropped
+  before the model (no model call).
+- **Feed reality**: SACHET is HTML and about half its alerts are Hindi, so only English,
+  district-named ones match. The IMD CAP mirror has been empty since Sep 2026. Google News titles
+  are weak, so the LLM filters relevance (`is_road_status_report`).
+
+## 5. Contract changes since the freeze (`shared/` is owned by @A: heads-up needed)
+
+- `shared/schemas.py`: `Trip.hotel_email: str | None`.
+- `shared/keys.py`: `draft_pk()` and the pointer row `DRAFT#<draft_id>/META {trip_id}` (find a draft
+  from a Telegram button). `shared/store.py` gained trips/drafts/decisions API methods and a
+  conditional `set_draft_status`.
+- `shared/config.py`: secret names, agent ARN param, default model ids (stdlib only: infra imports it).
+- `RunReport` is a pydantic model in `agent/pipeline.py`, returned by the runtime. Not stored.
+
+## 6. Dev commands
+
+Env vars (`TELEGRAM_BOT_TOKEN`, `DEMO_CHAT_ID`, `DEMO_HOTEL_EMAIL`, `SENDER_EMAIL`, `AWS_PROFILE`,
+`PPB_REGION`) live in `~/.zshrc`: if a subprocess doesn't see them, run it as `zsh -ic '…'`. Never
+print or log the bot token; check presence with `printenv X >/dev/null`.
+
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate   # then pip install the 4 requirements.txt + ruff pytest
+ruff check . && ruff format --check . && pytest -q       # from the repo root; live tests need RUN_LIVE=1
+pre-commit run --all-files                               # prettier reformats md/json: re-stage after
+
+python -m collector.handler --local --demo-dates --invoke-local --notify print [--offline] [--reset] [--browser]
+python -m agent.app --local --payload shared/fixtures/new_items.json --notify print|telegram
+python -m replay.replay --local --demo-dates --notify print|telegram [--trip-id ID] [--browser]
+
+python scripts/ses_verify.py [--wait]     # needs SENDER_EMAIL, DEMO_HOTEL_EMAIL
+python scripts/seed_demo_trip.py          # needs DEMO_CHAT_ID (+ DEMO_HOTEL_EMAIL)
+python scripts/set_webhook.py             # setWebhook with the generated secret, prints getWebhookInfo
+
+cd infra && npx -y aws-cdk@2 deploy --all --require-approval never   # or one stack, add --exclusively
+```
+
+Deploy needs Docker running (arm64 image) and `uv` (Lambda bundles; Docker is the fallback).
+Local state is `.local/` (gitignored). Imports are absolute from the repo root; nothing is pip-installed.
+`pyproject.toml`: ruff line length 100, pytest importlib mode, testpaths cover every folder.
+
+## 7. Conventions
+
+- One branch per task (`a/<topic>`, a normal git branch, never a Claude worktree), small logical
+  commits, commit messages end with the session line the harness asks for.
+- Never push unless asked. Keep ruff + pytest + pre-commit green. No secrets in code, logs or
+  commits (redact account ids and bot tokens in anything pasted).
+- `shared/` is frozen: change it only with a heads-up. Don't send anything to third parties from
+  the agent.
+
+## 8. Status and next
+
+Done and deployed (P4): polish, API, replay mode, infra, scripts. Smoke-tested live: replay →
+Telegram alert → ack → approve → SES email received; draft flipped to SENT. `main` = `origin/main`.
+
+Next (see `prmpts.md`):
+
+- **P5**: fix Plan B suggesting Solang Nala when MNL-SOL is amber; a parse endpoint (itinerary →
+  trip); React dashboard in `web/` (Vite, mobile-friendly); Amplify manual deploy.
+- **P6**: demo reset, `docs/architecture.md`, `docs/writeup.md`, shot list.
+- **P7**: final check before submission.
+
+Known gaps: no auth on `/replay` and the webhook (only throttling); SES sandbox with a personal
+sender; the `read_article` browser tool is enabled in the runtime (`USE_BROWSER=true`) but not yet
+exercised in the cloud; `docs/architecture.md` and `docs/writeup.md` are skeletons; `web/` is empty.
