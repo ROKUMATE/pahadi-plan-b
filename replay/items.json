@@ -1,1 +1,38 @@
-[]
+[
+  {
+    "item_id": "ab4b84a80341982ec2663059c8ca00320d6e7d7f",
+    "feed": "replay",
+    "title": "Atal Tunnel traffic run one way after fresh snow; only 4x4s allowed beyond Solang",
+    "url": null,
+    "published": "2026-12-05T18:40:00+05:30",
+    "summary": "Kullu Police are sending traffic through the Atal Tunnel in one direction at a time after fresh snow on the approach roads. Beyond Solang Nala and Dhundhi only four-wheel-drive vehicles are being let through; other cars are stopped at the checkpoint and asked to turn back.",
+    "matched_segments": ["MANDI-KUL", "KUL-MNL", "MNL-SOL", "SOL-ATS"]
+  },
+  {
+    "item_id": "5dac1b6121dbe13dbca68cb84463d8113eb8e9cd",
+    "feed": "replay",
+    "title": "Snow at Rohtang and Gramphu since afternoon, more expected overnight",
+    "url": null,
+    "published": "2026-12-05T20:30:00+05:30",
+    "summary": "Snow has been falling since the afternoon at Rohtang Pass and around Gramphu and Koksar, with more forecast through the night. Road crews are clearing the stretch from Koksar towards Keylong, which is slippery in places.",
+    "matched_segments": ["SIS-KEY"]
+  },
+  {
+    "item_id": "b90f501138de3b7a5aab235d81b033dd310ab9c6",
+    "feed": "replay",
+    "title": "Over 200 vehicles stuck near the Atal Tunnel's north end guided back overnight",
+    "url": null,
+    "published": "2026-12-05T21:15:00+05:30",
+    "summary": "Lahaul-Spiti Police and road crews spent the night guiding more than 200 tourist vehicles stuck between the North Portal and Sissu back through the tunnel. Tourist traffic towards Sissu has been stopped until the road is cleared.",
+    "matched_segments": ["SOL-ATS", "ATN-SIS", "SIS-KEY"]
+  },
+  {
+    "item_id": "bee378d8f2fb46ce40e71aee3644587e15c93dc7",
+    "feed": "replay",
+    "title": "Two-wheel-drive cars asked to stop at Solang Nala until roads are cleared",
+    "url": null,
+    "published": "2026-12-05T22:00:00+05:30",
+    "summary": "The Kullu district administration has asked tourists in two-wheel-drive cars not to go beyond Solang Nala and Marhi until the snow is cleared, and to follow police instructions at the checkpoints near Palchan and Dhundhi.",
+    "matched_segments": ["MANDI-KUL", "KUL-MNL", "MNL-SOL", "SOL-ATS"]
+  }
+]
