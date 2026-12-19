@@ -73,6 +73,12 @@ python -m collector.handler --local --demo-dates --invoke-local --notify telegra
 inference profiles and on the `amazon.nova-*` foundation models in every US region. For
 `--browser` it also needs `bedrock-agentcore` browser-session access.
 
+With the browser on, an item without a summary gets a `read_article` tool. The tool opens the
+URL in an AgentCore browser session, which also follows Google News redirect links, and returns
+at most 4000 characters of `<article>`/`<main>` text. That text is marked untrusted and never
+stored. Each read takes about 12–17 s, plus about $0.005 of Nova tokens. AgentCore browser time
+is billed separately. Local CLIs leave the browser off unless you pass `--browser`.
+
 ## Imports and packaging
 
 The repo root is the import root, and every import is absolute from it:

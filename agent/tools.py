@@ -14,6 +14,19 @@ from shared import config
 MAX_CHARS = 4000
 PAGE_TIMEOUT_MS = 20_000
 SETTLE_MS = 1_500  # Google News links land on a JS redirect first
+MIN_ARTICLE_WORDS = 80  # shorter <article>/<main> blocks are teasers: fall back to <body>
+
+
+def _main_text(page) -> str:
+    """The article's own text when the page marks it up (<article>, <main>), else the body, so
+    site navigation doesn't eat the 4000-character budget."""
+    for selector in ("article", "main"):
+        node = page.locator(selector).first
+        if node.count():
+            text = node.inner_text(timeout=PAGE_TIMEOUT_MS)
+            if len(text.split()) >= MIN_ARTICLE_WORDS:
+                return text
+    return page.inner_text("body", timeout=PAGE_TIMEOUT_MS)
 
 
 def fetch_visible_text(url: str) -> str:
@@ -30,7 +43,7 @@ def fetch_visible_text(url: str) -> str:
                 page = context.new_page()
                 page.goto(url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
                 page.wait_for_timeout(SETTLE_MS)
-                text = page.inner_text("body", timeout=PAGE_TIMEOUT_MS)
+                text = _main_text(page)
             finally:
                 browser.close()
     return " ".join(text.split())[:MAX_CHARS]
