@@ -1,0 +1,237 @@
+@import "tailwindcss";
+
+/* "Night Watch": a dark alpine control room. Tokens are used as Tailwind utilities
+   (bg-night, text-muted, rounded-card, shadow-card, font-display, ...). */
+@theme {
+  --color-night: #070b14;
+  --color-surface: #0d1424;
+  --color-raised: #121b2e;
+  --color-line: rgb(148 163 184 / 0.12);
+  --color-line-strong: rgb(148 163 184 / 0.22);
+  --color-snow: #e8eef7;
+  --color-muted: #8b98ad;
+  --color-faint: #5b6779;
+  --color-glacier: #7dd3fc;
+  --color-clear: #34d399;
+  --color-watch: #fbbf24;
+  --color-blocked: #f43f5e;
+
+  --font-display: "Instrument Serif", ui-serif, Georgia, serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --radius-card: 14px;
+  --radius-control: 10px;
+
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --shadow-alert:
+    inset 0 1px 0 rgb(255 255 255 / 0.05), 0 0 0 1px rgb(244 63 94 / 0.22),
+    0 12px 48px -12px rgb(244 63 94 / 0.38);
+  --shadow-lift:
+    inset 0 1px 0 rgb(255 255 255 / 0.05), 0 30px 80px -20px rgb(0 0 0 / 0.75);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply min-h-dvh bg-night font-sans text-snow antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-glacier);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: rgb(125 211 252 / 0.3);
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- live indicator, shimmer, snow ------------------------------------------------------------ */
+
+@keyframes live-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  80%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+.live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--color-glacier);
+  animation: live-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(125 211 252 / 0.9),
+    transparent
+  );
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: rgb(148 163 184 / 0.08);
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(148 163 184 / 0.08),
+    transparent
+  );
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes snowfall {
+  from {
+    transform: translate3d(0, -10vh, 0);
+  }
+  to {
+    transform: translate3d(var(--drift, 20px), 110vh, 0);
+  }
+}
+
+.flake {
+  position: absolute;
+  top: 0;
+  border-radius: 9999px;
+  background: #fff;
+  animation: snowfall linear infinite;
+  will-change: transform;
+}
+
+/* --- Leaflet in the dark ------------------------------------------------------------------------ */
+
+.leaflet-container {
+  background: var(--color-night);
+  font-family: var(--font-sans);
+}
+
+.leaflet-tooltip {
+  background: var(--color-raised);
+  color: var(--color-snow);
+  border: 1px solid var(--color-line-strong);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.8);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.leaflet-tooltip-top::before {
+  border-top-color: var(--color-raised);
+}
+.leaflet-tooltip-bottom::before {
+  border-bottom-color: var(--color-raised);
+}
+.leaflet-tooltip-left::before {
+  border-left-color: var(--color-raised);
+}
+.leaflet-tooltip-right::before {
+  border-right-color: var(--color-raised);
+}
+
+.leaflet-tooltip.place-label {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0 0 0 4px;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 3px #000;
+}
+
+.leaflet-tooltip.place-label::before {
+  display: none;
+}
+
+.leaflet-bar a,
+.leaflet-bar a:hover {
+  background: var(--color-raised);
+  color: var(--color-snow);
+  border-bottom-color: var(--color-line-strong);
+}
+
+.leaflet-bar {
+  border: 1px solid var(--color-line-strong) !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+}
+
+.leaflet-control-attribution {
+  background: rgb(7 11 20 / 0.75) !important;
+  color: var(--color-muted) !important;
+  font-size: 10px;
+  border-top-left-radius: 8px;
+}
+
+.leaflet-control-attribution a {
+  color: var(--color-glacier) !important;
+}
+
+@keyframes seg-pulse {
+  0%,
+  100% {
+    stroke-opacity: 0.2;
+  }
+  50% {
+    stroke-opacity: 0.6;
+  }
+}
+
+.seg-pulse {
+  animation: seg-pulse 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot::after,
+  .shimmer::after,
+  .skeleton::after,
+  .seg-pulse {
+    animation: none;
+  }
+
+  .flake {
+    display: none;
+  }
+}
