@@ -45,8 +45,8 @@ from shared.store import Store
 
 logger = logging.getLogger(__name__)
 
-EXTRACT_MODEL_ID = os.environ.get("EXTRACT_MODEL_ID", "us.amazon.nova-2-lite-v1:0")
-PLAN_MODEL_ID = os.environ.get("PLAN_MODEL_ID", "us.amazon.nova-pro-v1:0")
+EXTRACT_MODEL_ID = os.environ.get("EXTRACT_MODEL_ID", config.EXTRACT_MODEL_ID_DEFAULT)
+PLAN_MODEL_ID = os.environ.get("PLAN_MODEL_ID", config.PLAN_MODEL_ID_DEFAULT)
 
 MAX_ITEMS = 10  # extraction calls per run
 SIGNAL_LOOKBACK = timedelta(hours=48)

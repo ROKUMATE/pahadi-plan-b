@@ -34,7 +34,7 @@ SAMPLES_DIR = REPO_ROOT / "collector" / "tests" / "samples"
 WEATHER_TRIGGER_CM = 5.0  # snowfall in the next 12 h that wakes the agent on its own
 WEATHER_LOOKAHEAD = timedelta(hours=48)  # only for trip days this close
 WEATHER_COOLDOWN = timedelta(hours=6)  # per (trip, segment)
-AGENT_ARN_PARAM = "/ppb/agent-runtime-arn"  # must match infra/core_stack.AGENT_ARN_PARAM
+AGENT_ARN_PARAM = config.AGENT_ARN_PARAM
 
 
 # --- Jobs and fetchers -------------------------------------------------------------------------

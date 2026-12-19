@@ -22,7 +22,15 @@ from pydantic import BaseModel, TypeAdapter
 
 from shared import config, keys
 from shared.corridor import IST
-from shared.schemas import Decision, Draft, RoadSignal, Trip, TripDay, WeatherSnapshot
+from shared.schemas import (
+    Decision,
+    Draft,
+    DraftStatus,
+    RoadSignal,
+    Trip,
+    TripDay,
+    WeatherSnapshot,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURES_DIR = REPO_ROOT / "shared" / "fixtures"
@@ -67,6 +75,15 @@ class Store(Protocol):
     def put_draft(self, draft: Draft) -> None: ...
     def get_draft(self, trip_id: str, draft_id: str) -> Draft | None: ...
 
+    # api
+    def put_trip(self, trip: Trip, days: list[TripDay]) -> None: ...
+    def list_decisions(self, trip_id: str, limit: int = 50) -> list[Decision]: ...
+    def list_drafts(self, trip_id: str) -> list[Draft]: ...
+    def find_draft(self, draft_id: str) -> Draft | None: ...
+    def set_draft_status(self, draft: Draft, status: DraftStatus, *, expect: DraftStatus) -> bool:
+        """Atomically move ``draft`` from ``expect`` to ``status``; False if it wasn't."""
+        ...
+
 
 # --- Local JSON store --------------------------------------------------------------------------
 
@@ -99,7 +116,7 @@ class LocalStore:
     """JSON-file store for local runs: <root>/state.json and <root>/raw/. Trips default to
     shared/fixtures/trip.json + trip_days.json."""
 
-    _SECTIONS = ("seen", "weather", "weather_triggers", "signals", "decisions", "drafts")
+    _SECTIONS = ("seen", "weather", "weather_triggers", "signals", "decisions", "drafts", "trips")
 
     def __init__(
         self,
@@ -122,6 +139,15 @@ class LocalStore:
         )
         for section in self._SECTIONS:  # older state files lack the agent sections
             self.state.setdefault(section, {})
+        for stored in self.state["trips"].values():  # trips created through put_trip
+            self._replace_trip(
+                Trip.model_validate(stored["trip"]),
+                [TripDay.model_validate(d) for d in stored["days"]],
+            )
+
+    def _replace_trip(self, trip: Trip, days: list[TripDay]) -> None:
+        self.trips = [t for t in self.trips if t.trip_id != trip.trip_id] + [trip]
+        self.days = [d for d in self.days if d.trip_id != trip.trip_id] + list(days)
 
     def _save(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -219,6 +245,38 @@ class LocalStore:
     def get_draft(self, trip_id: str, draft_id: str) -> Draft | None:
         value = self.state["drafts"].get(f"{trip_id}|{draft_id}")
         return Draft.model_validate(value) if value else None
+
+    # api
+
+    def put_trip(self, trip: Trip, days: list[TripDay]) -> None:
+        self._replace_trip(trip, days)
+        self.state["trips"][trip.trip_id] = {
+            "trip": trip.model_dump(mode="json"),
+            "days": [d.model_dump(mode="json") for d in days],
+        }
+        self._save()
+
+    def list_decisions(self, trip_id: str, limit: int = 50) -> list[Decision]:
+        stored = self.state["decisions"].get(trip_id, {}).values()
+        decisions = sorted((Decision.model_validate(v) for v in stored), key=lambda d: d.at)
+        return decisions[::-1][:limit]
+
+    def list_drafts(self, trip_id: str) -> list[Draft]:
+        drafts = [Draft.model_validate(v) for v in self.state["drafts"].values()]
+        mine = [d for d in drafts if d.trip_id == trip_id]
+        return sorted(mine, key=lambda d: d.created_at, reverse=True)
+
+    def find_draft(self, draft_id: str) -> Draft | None:
+        found = (v for k, v in self.state["drafts"].items() if k.endswith(f"|{draft_id}"))
+        value = next(found, None)
+        return Draft.model_validate(value) if value else None
+
+    def set_draft_status(self, draft: Draft, status: DraftStatus, *, expect: DraftStatus) -> bool:
+        current = self.get_draft(draft.trip_id, draft.draft_id)
+        if current is None or current.status != expect:
+            return False
+        self.put_draft(current.model_copy(update={"status": status}))
+        return True
 
 
 # --- DynamoDB + S3 -----------------------------------------------------------------------------
@@ -421,7 +479,71 @@ class DynamoStore:
 
     def put_draft(self, draft: Draft) -> None:
         self._put(keys.trip_pk(draft.trip_id), keys.draft_sk(draft.draft_id), draft)
+        self.table.put_item(  # pointer: Telegram's approve:<draft_id> carries no trip id
+            Item={
+                keys.PK_ATTR: keys.draft_pk(draft.draft_id),
+                keys.SK_ATTR: keys.meta_sk(),
+                "trip_id": draft.trip_id,
+            }
+        )
 
     def get_draft(self, trip_id: str, draft_id: str) -> Draft | None:
         item = self._get(keys.trip_pk(trip_id), keys.draft_sk(draft_id))
         return Draft.model_validate(_strip_keys(item)) if item else None
+
+    # api
+
+    def put_trip(self, trip: Trip, days: list[TripDay]) -> None:
+        """Write the trip and exactly these days (days from an earlier version are removed)."""
+        pk = keys.trip_pk(trip.trip_id)
+        wanted = {keys.day_sk(d.date) for d in days}
+        stale = [i[keys.SK_ATTR] for i in self._query_prefix(pk, "DAY#")]
+        with self.table.batch_writer() as batch:
+            for sk in stale:
+                if sk not in wanted:
+                    batch.delete_item(Key={keys.PK_ATTR: pk, keys.SK_ATTR: sk})
+            batch.put_item(Item={keys.PK_ATTR: pk, keys.SK_ATTR: keys.meta_sk(), **_ddb_item(trip)})
+            for day in days:
+                batch.put_item(
+                    Item={keys.PK_ATTR: pk, keys.SK_ATTR: keys.day_sk(day.date), **_ddb_item(day)}
+                )
+
+    def list_decisions(self, trip_id: str, limit: int = 50) -> list[Decision]:
+        from boto3.dynamodb.conditions import Key
+
+        page = self.table.query(  # newest first, one page of at most ``limit``
+            KeyConditionExpression=Key(keys.PK_ATTR).eq(keys.trip_pk(trip_id))
+            & Key(keys.SK_ATTR).begins_with("DECISION#"),
+            ScanIndexForward=False,
+            Limit=limit,
+        )
+        return [Decision.model_validate(_strip_keys(i)) for i in page.get("Items", [])][:limit]
+
+    def list_drafts(self, trip_id: str) -> list[Draft]:
+        items = self._query_prefix(keys.trip_pk(trip_id), "DRAFT#")
+        drafts = [Draft.model_validate(_strip_keys(i)) for i in items]
+        return sorted(drafts, key=lambda d: d.created_at, reverse=True)
+
+    def find_draft(self, draft_id: str) -> Draft | None:
+        pointer = self._get(keys.draft_pk(draft_id), keys.meta_sk())
+        return self.get_draft(pointer["trip_id"], draft_id) if pointer else None
+
+    def set_draft_status(self, draft: Draft, status: DraftStatus, *, expect: DraftStatus) -> bool:
+        from botocore.exceptions import ClientError
+
+        try:
+            self.table.update_item(
+                Key={
+                    keys.PK_ATTR: keys.trip_pk(draft.trip_id),
+                    keys.SK_ATTR: keys.draft_sk(draft.draft_id),
+                },
+                UpdateExpression="SET #s = :new",
+                ConditionExpression="#s = :expect",
+                ExpressionAttributeNames={"#s": "status"},
+                ExpressionAttributeValues={":new": status, ":expect": expect},
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                return False
+            raise
+        return True

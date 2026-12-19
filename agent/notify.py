@@ -29,7 +29,7 @@ from shared.schemas import Decision, Draft, Trip
 
 TOKEN_ENV = "TELEGRAM_BOT_TOKEN"
 CHAT_ENV = "DEMO_CHAT_ID"
-TELEGRAM_SECRET_NAME = "ppb/telegram-bot-token"  # must match infra/core_stack.TELEGRAM_SECRET_NAME
+TELEGRAM_SECRET_NAME = config.TELEGRAM_TOKEN_SECRET
 API_BASE = "https://api.telegram.org"
 TIMEOUT_S = 10
 MAX_TEXT = 4096  # Telegram's message limit

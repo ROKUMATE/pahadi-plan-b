@@ -11,3 +11,12 @@ import os
 
 REGION_ENV = "PPB_REGION"
 REGION = os.environ.get(REGION_ENV, "us-east-1")
+
+# Names shared by infra/ (which creates them) and the code that reads them.
+TELEGRAM_TOKEN_SECRET = "ppb/telegram-bot-token"
+TELEGRAM_WEBHOOK_SECRET = "ppb/telegram-webhook-secret"  # setWebhook secret_token
+AGENT_ARN_PARAM = "/ppb/agent-runtime-arn"  # AgentStack writes it, the collector reads it
+
+# Default Bedrock inference profiles (env EXTRACT_MODEL_ID / PLAN_MODEL_ID override them).
+EXTRACT_MODEL_ID_DEFAULT = "us.amazon.nova-2-lite-v1:0"
+PLAN_MODEL_ID_DEFAULT = "us.amazon.nova-pro-v1:0"

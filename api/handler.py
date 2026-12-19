@@ -1,40 +1,241 @@
-"""HTTP API Lambda for the web app and the Telegram webhook (owner: @B). Stubs only.
+"""HTTP API Lambda (API Gateway HTTP API, payload format 2.0): trips, timeline, replay, and the
+Telegram webhook. Routes are documented in docs/api.md.
 
-Lambda handler string: ``api.handler.handler`` (API Gateway HTTP API, payload format 2.0).
-Document every route in docs/api.md before @C builds against it.
+Lambda handler string: ``api.handler.handler``. Services (store, Telegram, SES, Lambda client)
+are built lazily once per container; tests pass their own ``Services``.
 """
 
+import base64
+import json
+import logging
+import os
+import re
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from functools import partial
+from typing import Any
 
-def handler(event: dict, context: object) -> dict:
-    """Route an API Gateway v2 event to the functions below.
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-    TODO(@B) suggested routes:
-      GET  /trips/{trip_id}                    → Trip + TripDays
-      GET  /trips/{trip_id}/decision           → latest Decision (for the web map)
-      GET  /trips/{trip_id}/drafts             → Drafts
-      POST /drafts/{draft_id}/send             → send via SES, status SENT
-      POST /drafts/{draft_id}/ignore           → status IGNORED
-      POST /telegram/webhook                   → api.telegram.handle_update
-    Return {"statusCode", "headers", "body"} with JSON bodies; enable CORS for the web app.
-    """
-    raise NotImplementedError
+from api import ses
+from api.telegram import CallbackHandler, TelegramApi, handle_update, read_secret, verify_webhook
+from shared import config
+from shared.schemas import Draft, SegmentId, Trip, TripDay, Vehicle
+from shared.store import DynamoStore, Store
 
+logger = logging.getLogger(__name__)
 
-def get_trip(trip_id: str) -> dict:
-    """Trip plus its TripDays as JSON-ready dicts."""
-    raise NotImplementedError
-
-
-def get_latest_decision(trip_id: str) -> dict | None:
-    """Newest Decision for a trip (query TRIP#id, SK begins_with DECISION#, descending)."""
-    raise NotImplementedError
-
-
-def list_drafts(trip_id: str) -> list[dict]:
-    """All Drafts for a trip, newest first."""
-    raise NotImplementedError
+COLLECTOR_FUNCTION_ENV = "COLLECTOR_FUNCTION"
+TIMELINE_LIMIT = 50
+JSON_HEADERS = {"content-type": "application/json"}
 
 
-def set_draft_status(trip_id: str, draft_id: str, *, send: bool) -> dict:
-    """Approve (send via api.ses and mark SENT) or ignore (mark IGNORED) a PENDING Draft."""
-    raise NotImplementedError
+@dataclass
+class Services:
+    store: Store
+    telegram: TelegramApi
+    send_draft: Callable[[Draft], str]
+    lambda_client: Any
+    webhook_secret: Callable[[], str]
+    collector_function: str
+
+
+_services: Services | None = None
+
+
+def default_services() -> Services:
+    global _services
+    if _services is None:
+        import boto3
+
+        secrets_client = boto3.client("secretsmanager", region_name=config.REGION)
+        _services = Services(
+            store=DynamoStore.from_env(),
+            telegram=TelegramApi(
+                partial(read_secret, config.TELEGRAM_TOKEN_SECRET, secrets_client)
+            ),
+            send_draft=ses.send_draft,
+            lambda_client=boto3.client("lambda", region_name=config.REGION),
+            webhook_secret=partial(read_secret, config.TELEGRAM_WEBHOOK_SECRET, secrets_client),
+            collector_function=os.environ.get(COLLECTOR_FUNCTION_ENV, ""),
+        )
+    return _services
+
+
+# --- request bodies -----------------------------------------------------------------------------
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class NewDay(_Body):
+    date: date
+    segment_ids: list[SegmentId] = Field(min_length=1, max_length=8)
+    activity: str = Field(min_length=1, max_length=300)
+
+
+class NewTrip(_Body):
+    label: str = Field(min_length=1, max_length=120)
+    vehicle: Vehicle
+    start_date: date
+    days: list[NewDay] = Field(min_length=1, max_length=30)
+    chat_id: str | None = Field(default=None, max_length=40)
+    hotel_email: str | None = Field(default=None, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class ReplayRequest(_Body):
+    trip_id: str = Field(min_length=1, max_length=64)
+
+
+class HttpError(Exception):
+    def __init__(self, status: int, message: str, details: Any = None) -> None:
+        super().__init__(message)
+        self.status, self.message, self.details = status, message, details
+
+
+# --- helpers -------------------------------------------------------------------------------------
+
+
+def respond(status: int, body: Any) -> dict:
+    return {"statusCode": status, "headers": JSON_HEADERS, "body": json.dumps(body, default=str)}
+
+
+def _raw_body(event: dict) -> str:
+    body = event.get("body") or ""
+    if event.get("isBase64Encoded"):
+        body = base64.b64decode(body).decode("utf-8")
+    return body
+
+
+def _parse(model: type[BaseModel], event: dict) -> Any:
+    try:
+        return model.model_validate_json(_raw_body(event) or "{}")
+    except ValidationError as exc:
+        details = [
+            {"loc": ".".join(str(p) for p in e["loc"]), "msg": e["msg"]} for e in exc.errors()
+        ]
+        raise HttpError(400, "invalid request body", details) from None
+
+
+def _trip_or_404(store: Store, trip_id: str) -> Trip:
+    trip = store.get_trip(trip_id)
+    if trip is None:
+        raise HttpError(404, f"trip {trip_id!r} not found")
+    return trip
+
+
+def new_trip_id(label: str) -> str:
+    """Readable and unguessable enough, short enough for Telegram's 64-byte callback data."""
+    slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:24].strip("-") or "trip"
+    return f"{slug}-{secrets.token_hex(3)}"
+
+
+# --- routes --------------------------------------------------------------------------------------
+
+
+def create_trip(event: dict, svc: Services) -> dict:
+    body: NewTrip = _parse(NewTrip, event)
+    dates = [d.date for d in body.days]
+    if len(set(dates)) != len(dates):
+        raise HttpError(400, "days must have distinct dates")
+    if min(dates) < body.start_date:
+        raise HttpError(400, "a day is before start_date")
+    trip = Trip(
+        trip_id=new_trip_id(body.label),
+        chat_id=body.chat_id,
+        vehicle=body.vehicle,
+        start_date=body.start_date,
+        end_date=max(dates),
+        label=body.label,
+        hotel_email=body.hotel_email,
+    )
+    days = [
+        TripDay(trip_id=trip.trip_id, date=d.date, segment_ids=d.segment_ids, activity=d.activity)
+        for d in sorted(body.days, key=lambda d: d.date)
+    ]
+    svc.store.put_trip(trip, days)
+    return respond(
+        201,
+        {"trip": trip.model_dump(mode="json"), "days": [d.model_dump(mode="json") for d in days]},
+    )
+
+
+def get_trip(event: dict, svc: Services) -> dict:
+    trip = _trip_or_404(svc.store, event["pathParameters"]["trip_id"])
+    latest = svc.store.latest_decision(trip.trip_id)
+    return respond(
+        200,
+        {
+            "trip": trip.model_dump(mode="json"),
+            "days": [d.model_dump(mode="json") for d in svc.store.get_trip_days(trip.trip_id)],
+            "latest_decision": latest.model_dump(mode="json") if latest else None,
+        },
+    )
+
+
+def get_timeline(event: dict, svc: Services) -> dict:
+    trip = _trip_or_404(svc.store, event["pathParameters"]["trip_id"])
+    decisions = svc.store.list_decisions(trip.trip_id, TIMELINE_LIMIT)
+    return respond(
+        200,
+        {
+            "trip_id": trip.trip_id,
+            "decisions": [d.model_dump(mode="json") for d in decisions],
+            "drafts": [d.model_dump(mode="json") for d in svc.store.list_drafts(trip.trip_id)],
+        },
+    )
+
+
+def start_replay(event: dict, svc: Services) -> dict:
+    body: ReplayRequest = _parse(ReplayRequest, event)
+    _trip_or_404(svc.store, body.trip_id)
+    if not svc.collector_function:
+        raise HttpError(503, "replay is not configured (COLLECTOR_FUNCTION)")
+    svc.lambda_client.invoke(  # async: the agent run outlasts API Gateway's 30 s limit
+        FunctionName=svc.collector_function,
+        InvocationType="Event",
+        Payload=json.dumps({"mode": "replay", "trip_id": body.trip_id}).encode("utf-8"),
+    )
+    return respond(202, {"status": "accepted", "trip_id": body.trip_id})
+
+
+def telegram_webhook(event: dict, svc: Services) -> dict:
+    if not verify_webhook(event.get("headers") or {}, svc.webhook_secret()):
+        return respond(401, {"error": "unauthorized"})
+    try:  # from here on always 200, or Telegram retries the same update for hours
+        update = json.loads(_raw_body(event) or "{}")
+        outcome = handle_update(update, CallbackHandler(svc.store, svc.telegram, svc.send_draft))
+        logger.info("telegram update %s: %s", update.get("update_id"), outcome)
+    except Exception:
+        logger.exception("telegram update failed")
+    return respond(200, {"ok": True})
+
+
+ROUTES: dict[str, Callable[[dict, Services], dict]] = {
+    "POST /trips": create_trip,
+    "GET /trips/{trip_id}": get_trip,
+    "GET /trips/{trip_id}/timeline": get_timeline,
+    "POST /replay": start_replay,
+    "POST /telegram/webhook": telegram_webhook,
+}
+
+
+def handler(event: dict, context: object, svc: Services | None = None) -> dict:
+    """Route an API Gateway v2 event by its routeKey."""
+    logging.getLogger().setLevel(logging.INFO)
+    route = ROUTES.get(event.get("routeKey", ""))
+    if route is None:
+        return respond(404, {"error": "no such route"})
+    try:
+        return route(event, svc or default_services())
+    except HttpError as exc:
+        body = {"error": exc.message}
+        if exc.details is not None:
+            body["details"] = exc.details
+        return respond(exc.status, body)
+    except Exception:
+        logger.exception("unhandled error on %s", event.get("routeKey"))
+        return respond(500, {"error": "internal error"})

@@ -138,6 +138,65 @@ def test_drafts_round_trip(store):
     assert store.get_draft("t1", "missing") is None
 
 
+def draft(draft_id: str, minutes_ago: int, status: str = "PENDING", trip_id: str = "t1"):
+    return Draft(
+        draft_id=draft_id,
+        trip_id=trip_id,
+        to="hotel@example.com",
+        subject="s",
+        body="b",
+        status=status,
+        created_at=NOW - timedelta(minutes=minutes_ago),
+    )
+
+
+def test_put_trip_replaces_days_and_round_trips(store):
+    store.put_trip(TRIP, DAYS)
+    assert store.get_trip("t1") == TRIP
+    assert [d.date for d in store.get_trip_days("t1")] == [date(2026, 12, 20), date(2026, 12, 21)]
+
+    moved = TRIP.model_copy(update={"hotel_email": "h@example.org", "end_date": date(2026, 12, 22)})
+    new_days = [d.model_copy(update={"date": d.date + timedelta(days=1)}) for d in DAYS]
+    store.put_trip(moved, new_days)  # re-seeding with shifted dates leaves no stale days
+    assert store.get_trip("t1").hotel_email == "h@example.org"
+    assert [d.date for d in store.get_trip_days("t1")] == [date(2026, 12, 21), date(2026, 12, 22)]
+
+
+def test_local_put_trip_survives_reload(tmp_path):
+    LocalStore(tmp_path, trips=[], days=[]).put_trip(TRIP, DAYS)
+    assert LocalStore(tmp_path, trips=[], days=[]).get_trip("t1") == TRIP
+
+
+def test_list_decisions_newest_first_with_limit(store):
+    for minutes in (30, 10, 20):
+        store.put_decision(decision(minutes))
+    assert [d.at for d in store.list_decisions("t1")] == [
+        NOW - timedelta(minutes=m) for m in (10, 20, 30)
+    ]
+    assert len(store.list_decisions("t1", limit=2)) == 2
+    assert store.list_decisions("other") == []
+
+
+def test_list_and_find_drafts(store):
+    store.put_draft(draft("aaa", 30))
+    store.put_draft(draft("bbb", 10))
+    store.put_draft(draft("ccc", 5, trip_id="t2"))
+    assert [d.draft_id for d in store.list_drafts("t1")] == ["bbb", "aaa"]
+    assert store.find_draft("ccc").trip_id == "t2"
+    assert store.find_draft("nope") is None
+
+
+def test_set_draft_status_is_conditional(store):
+    store.put_draft(draft("aaa", 5))
+    pending = store.get_draft("t1", "aaa")
+    assert store.set_draft_status(pending, "SENT", expect="PENDING") is True
+    assert store.get_draft("t1", "aaa").status == "SENT"
+    assert store.set_draft_status(pending, "SENT", expect="PENDING") is False  # second approve
+    assert store.set_draft_status(pending, "IGNORED", expect="PENDING") is False
+    assert store.get_draft("t1", "aaa").status == "SENT"
+    assert store.set_draft_status(draft("zzz", 1), "SENT", expect="PENDING") is False  # missing
+
+
 def test_seen_and_weather_triggers(store):
     assert not store.seen("abc")
     store.mark_seen("abc", NOW)

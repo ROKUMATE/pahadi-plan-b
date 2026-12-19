@@ -34,6 +34,28 @@ class FakeTable:
         item = self.items.get((Key["PK"], Key["SK"]))
         return {"Item": item} if item else {}
 
+    def delete_item(self, Key: dict) -> None:
+        self.items.pop((Key["PK"], Key["SK"]), None)
+
+    def update_item(
+        self,
+        Key: dict,
+        UpdateExpression: str,
+        ConditionExpression: str,
+        ExpressionAttributeNames: dict,
+        ExpressionAttributeValues: dict,
+    ) -> None:
+        """Only the shape set_draft_status uses: SET #a = :new IF #a = :expect."""
+        from botocore.exceptions import ClientError
+
+        assert UpdateExpression == "SET #s = :new" and ConditionExpression == "#s = :expect"
+        attr = ExpressionAttributeNames["#s"]
+        item = self.items.get((Key["PK"], Key["SK"]))
+        if item is None or item.get(attr) != ExpressionAttributeValues[":expect"]:
+            error = {"Error": {"Code": "ConditionalCheckFailedException", "Message": "no"}}
+            raise ClientError(error, "UpdateItem")
+        item[attr] = ExpressionAttributeValues[":new"]
+
     def batch_writer(self):
         return self
 
