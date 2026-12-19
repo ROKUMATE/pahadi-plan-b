@@ -1,0 +1,25 @@
+"""Offline checks for the deploy scripts' pure parts."""
+
+from datetime import date
+
+import seed_demo_trip
+import set_webhook
+
+
+def test_demo_trip_starts_today_with_chat_and_hotel():
+    trip, days = seed_demo_trip.demo_trip(date(2026, 12, 19), "4242", "frontdesk@hotel.example")
+    assert trip.start_date == date(2026, 12, 19) and trip.end_date == date(2026, 12, 22)
+    assert trip.chat_id == "4242" and trip.hotel_email == "frontdesk@hotel.example"
+    assert [d.date.day for d in days] == [19, 20, 21, 22]
+    assert days[1].segment_ids == ["MNL-SOL", "SOL-ATS", "ATN-SIS"]
+
+
+def test_demo_trip_without_hotel():
+    trip, _ = seed_demo_trip.demo_trip(date(2026, 12, 19), "4242", "")
+    assert trip.hotel_email is None
+
+
+def test_webhook_params():
+    params = set_webhook.webhook_params("https://x.example/telegram/webhook", "abc")
+    assert params["allowed_updates"] == ["callback_query", "message"]
+    assert params["secret_token"] == "abc" and params["drop_pending_updates"] is True

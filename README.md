@@ -79,6 +79,31 @@ at most 4000 characters of `<article>`/`<main>` text. That text is marked untrus
 stored. Each read takes about 12–17 s, plus about $0.005 of Nova tokens. AgentCore browser time
 is billed separately. Local CLIs leave the browser off unless you pass `--browser`.
 
+## Deploy
+
+Everything goes to `us-east-1` (`PPB_REGION`). You need Docker running (the agent image is
+built for linux/arm64), `uv` for the Lambda bundles (Docker is the fallback), and Node for
+`npx aws-cdk@2`.
+
+```sh
+export AWS_PROFILE=ppb
+cd infra && npx -y aws-cdk@2 bootstrap && npx -y aws-cdk@2 deploy --all --require-approval never
+aws secretsmanager put-secret-value --secret-id ppb/telegram-bot-token \
+    --secret-string "$TELEGRAM_BOT_TOKEN" >/dev/null
+cd .. && SENDER_EMAIL=... DEMO_HOTEL_EMAIL=... python scripts/ses_verify.py   # click both links
+(cd infra && npx -y aws-cdk@2 deploy PpbApi -c senderEmail=... -c hotelEmail=...)
+python scripts/seed_demo_trip.py    # needs DEMO_CHAT_ID (+ DEMO_HOTEL_EMAIL)
+python scripts/set_webhook.py       # registers <api>/telegram/webhook with the secret
+curl -X POST "$API/replay" -H 'content-type: application/json' -d '{"trip_id": "fam-manali-dec26"}'
+```
+
+- **Stacks:** `PpbCore` (table, bucket, two secrets), `PpbAgent` (AgentCore Runtime + role, ARN in
+  SSM `/ppb/agent-runtime-arn`), `PpbCollector` (Lambda + 30-minute schedule), `PpbApi` (HTTP
+  API + Lambda; output `ApiUrl`).
+- **Pause the tick:** `npx -y aws-cdk@2 deploy PpbCollector -c scheduleEnabled=false`.
+- **SES sandbox:** both the sender and the hotel address must be verified before
+  `approve:` can send.
+
 ## Imports and packaging
 
 The repo root is the import root, and every import is absolute from it:
@@ -86,9 +111,9 @@ The repo root is the import root, and every import is absolute from it:
 pip-installed.
 
 - **pytest** adds the repo root via `pythonpath = ["."]` in `pyproject.toml`.
-- **Lambda** assets use the repo root as the asset root and copy in only `shared/` + the
-  function's folder + its requirements. The handler is `collector.handler.handler` or
-  `api.handler.handler`.
+- **Lambda** assets (`infra/bundling.py`) use the repo root as the asset root and copy in only
+  `shared/` + the function's folder (+ `replay/` for the collector) + its requirements as
+  aarch64 wheels. The handler is `collector.handler.handler` or `api.handler.handler`.
 - **Docker** (`agent/Dockerfile`, built from the repo root) copies `shared/` and `agent/`
   into `/app` and runs `python -m agent.app`.
 - **CDK** runs from `infra/`. `infra/app.py` puts the repo root on `sys.path` so stacks can

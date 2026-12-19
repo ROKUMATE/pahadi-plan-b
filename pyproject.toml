@@ -15,8 +15,8 @@ select = ["E", "F", "W", "I", "UP", "B"]
 known-first-party = ["shared", "agent", "collector", "api", "replay"]
 
 [tool.pytest.ini_options]
-pythonpath = [".", "infra"]  # infra/ modules import each other as top-level names
-testpaths = ["shared", "agent", "collector", "api", "replay", "infra"]
+pythonpath = [".", "infra", "scripts"]  # infra/ and scripts/ import siblings as top-level names
+testpaths = ["shared", "agent", "collector", "api", "replay", "infra", "scripts"]
 # importlib mode: tests/ folders need no __init__.py and same-named test files don't clash.
 addopts = ["--import-mode=importlib", "-ra"]
 markers = ["live: calls real AWS services (skipped unless RUN_LIVE=1)"]
