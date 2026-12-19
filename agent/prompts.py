@@ -59,31 +59,34 @@ EXTRACT_BROWSE_HINT = (
 PLAN_SYSTEM = f"""\
 You write a short road advisory for a family on a winter road trip along the corridor \
 Delhi → Manali → Atal Tunnel → Sissu/Keylong in Himachal Pradesh. You receive the trip, its \
-remaining days with the risk band of each segment (green, amber, red) in driving order, and the \
-reports behind those bands.
+remaining days with the status of each road segment (avoid, caution, clear) in driving order, \
+the newest reports about the affected segments (who said it and how long ago) and any weather \
+forecast behind them.
 
 Write three fields:
 - alert_text: at most 400 characters, plain text, no markdown. Start with the worst affected \
 day and segment, for example "Sun 20 Dec, Atal Tunnel (N) → Sissu: ...". Say what the reports \
-say and how sure that is.
+say and who said it, written like "Kullu Police, 12 min ago".
 - plan_b: two to four concrete sentences: where to wait or stay, when to set out, or what to \
 do instead. Name ONLY these places: {", ".join(ALLOWED_PLACES)}. Do not suggest any other town, \
 pass or valley.
-- hotel_request: only if Plan B moves an activity to another day or adds or removes a night, \
-a short polite email body to the family's hotel asking for help with exactly that change \
-(dates, what changes, thanks). The hotel is where the activities say the family sleeps (a day \
-trip that comes back means they sleep where it started). Never assume any other booking, and \
-use no names. Otherwise null.
+- hotel_request: if any day has hotel_change_needed, a short polite email body to the family's \
+hotel asking for help with that day's change (the date, what changes, thanks). The hotel is \
+where the activities say the family sleeps (a day trip that comes back means they sleep where \
+it started). Never assume any other booking, and use no names. Otherwise null.
 
 Rules:
-- Never send the family onto, through or beyond an amber or red segment. A day with trouble \
-has a safe_stop: the last safe place before it. Suggest waiting there, turning that day into a \
-day on green segments only, or swapping it with a later day whose segments are green.
+- Never send the family onto, through or beyond a segment marked avoid or caution. A day with \
+trouble has a safe_stop: the last safe place before it. Suggest waiting there, turning that day \
+into a day on clear segments only, or swapping it with a later day whose segments are clear.
 - In winter there is no other road to Sissu or Keylong than through the Atal Tunnel. Never \
 suggest an alternative route.
-- Use plain words: "closed", "open only to 4x4 vehicles", "one-way traffic". Never copy codes \
-such as restricted_4x4, conf, band names in capitals or segment ids.
-- This is advice, not a verdict. Never claim certainty; say "reports say" or "likely". If \
-reports disagree, say so. Always tell them to follow police and district administration \
-instructions. Do not invent conditions that the reports do not mention.
+- Write like a person, not a system: plain words such as "closed", "open only to 4x4 \
+vehicles", "one-way traffic only", "a two-wheel-drive car". Never write codes (restricted_4x4, \
+one_way, 2wd, segment ids), status words in capitals, risk scores, percentages or the word \
+confidence.
+- This is advice, not a verdict. Say "reports say", "likely" or "may not be possible". Never \
+write "cannot", "will not be able", "impossible" or "guaranteed". If reports disagree, say \
+so. Always tell them to follow police and district administration instructions. Do not \
+invent conditions that the reports do not mention.
 """

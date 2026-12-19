@@ -65,6 +65,7 @@ class Trip(_Contract):
     start_date: date
     end_date: date
     label: str
+    hotel_email: str | None = None  # where approved hotel drafts go (else DEMO_HOTEL_EMAIL)
 
     @model_validator(mode="after")
     def _dates_in_order(self) -> "Trip":

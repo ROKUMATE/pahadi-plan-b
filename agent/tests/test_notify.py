@@ -61,8 +61,9 @@ def test_message_shape_with_draft():
     ]
     labels = [b["text"] for row in message["reply_markup"]["inline_keyboard"] for b in row]
     assert labels == ["✅ Got it", "📨 Ask hotel to adjust", "❌ Ignore"]
-    assert "🔴 Atal Tunnel (N) → Sissu (0.74)" in message["text"]
-    assert "🟠 Solang → Atal Tunnel (S) (0.45)" in message["text"]
+    assert "🔴 Atal Tunnel (N) → Sissu: avoid" in message["text"]
+    assert "🟠 Solang → Atal Tunnel (S): caution" in message["text"]
+    assert "0.74" not in message["text"]  # no risk scores in what the family reads
     assert "Manali → Solang Nala" not in message["text"]  # green segments are not listed
     assert "hotel@example.com" in message["text"]
 

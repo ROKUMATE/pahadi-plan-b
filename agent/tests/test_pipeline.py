@@ -237,14 +237,36 @@ def test_reported_at_falls_back_to_published(raw, use_published):
     assert signal.reported_at == expected
 
 
-def test_evidence_is_one_line_and_confidence_clamped():
+def test_evidence_is_one_line_and_confidence_snapped():
     raw = sig(["ATN-SIS"], confidence=1.7).model_copy(
         update={"evidence": "line one\nline two " + "word " * 80}
     )
     result = p.ExtractionResult(is_road_status_report=True, reason="r", signals=[raw])
     (signal,), _ = p.to_road_signals(item("x"), result, NOW)
     assert "\n" not in signal.evidence and len(signal.evidence) <= 200
-    assert signal.confidence == 1.0
+    assert signal.confidence == 0.9
+
+
+@pytest.mark.parametrize(
+    ("raw", "snapped"),
+    [(0.0, 0.5), (0.55, 0.5), (0.6, 0.7), (0.75, 0.7), (0.8, 0.9), (0.85, 0.9), (1.0, 0.9)],
+)
+def test_snap_confidence(raw, snapped):
+    assert p.snap_confidence(raw) == snapped
+
+
+@pytest.mark.parametrize(
+    ("minutes", "text"),
+    [
+        (0, "just now"),
+        (12, "12 min ago"),
+        (59, "59 min ago"),
+        (90, "2 h ago"),
+        (3000, "2 days ago"),
+    ],
+)
+def test_ago(minutes, text):
+    assert p.ago(NOW - timedelta(minutes=minutes), NOW) == text
 
 
 def test_extract_failure_is_recorded_and_other_items_continue(store):
@@ -272,15 +294,19 @@ def test_plan_falls_back_to_template_after_two_failures(store):
     plan, notifier = FakePlan(too_long, RuntimeError("throttled")), Recorder()
     report = run(store, [item(CLOSURE)], plan=plan, notifier=notifier)
     assert report.plan_source == "fallback" and report.alerted
-    assert report.draft_id is None  # the template never writes to the hotel
     (_, decision, draft) = notifier.alerts[0]
-    assert draft is None
-    assert decision.alert_text.startswith("Sun 20 Dec, Atal Tunnel (N) → Sissu: RED risk.")
+    assert decision.alert_text == (
+        "Sun 20 Dec, Atal Tunnel (N) → Sissu: reported closed (Lahaul-Spiti Police, 10 min ago). "
+        "Plans for that day may need to change. Advisory only; follow police instructions."
+    )
     assert p.check_plan(p.AlertPlan(alert_text=decision.alert_text, plan_b=decision.plan_b)) == []
     assert "Wait in Solang" in decision.plan_b
+    # the hotel draft is a rule (Sunday is a future red day); the template words it
+    assert draft is not None and report.draft_id == draft.draft_id
+    assert draft.body.startswith("Hello,") and "Sun 20 Dec" in draft.body
 
 
-def test_fallback_plan_uses_first_bad_segment_of_the_worst_day(store):
+def _amber_solang(store):
     trip, days = store.get_trip(TRIP_ID), store.get_trip_days(TRIP_ID)
     decision = p.assess_trip(trip, days, [], [], NOW).model_copy(
         update={
@@ -289,14 +315,85 @@ def test_fallback_plan_uses_first_bad_segment_of_the_worst_day(store):
             "why": ["SOL-ATS: one_way (police, 1.0h old, conf 0.7)"],
         }
     )
-    plan = p.fallback_plan(trip, days, decision, NOW)
+    return trip, days, decision
+
+
+def test_fallback_plan_uses_first_bad_segment_of_the_worst_day(store):
+    trip, days, decision = _amber_solang(store)
+    one_way = p.to_road_signals(
+        item("x", minutes_ago=60),
+        p.ExtractionResult(
+            is_road_status_report=True, reason="r", signals=[sig(["SOL-ATS"], "one_way")]
+        ),
+        NOW,
+    )[0]
+    plan = p.fallback_plan(trip, days, decision, NOW, one_way)
     assert plan.alert_text == (
-        "Sun 20 Dec, Solang → Atal Tunnel (S): AMBER risk. Reports: one_way (police, 1.0h old, "
-        "conf 0.7). Advisory only; follow police instructions."
+        "Sun 20 Dec, Solang → Atal Tunnel (S): reported one-way traffic only (Lahaul-Spiti "
+        "Police, 1 h ago). Plans for that day may need to change. Advisory only; follow police "
+        "instructions."
     )
-    assert plan.plan_b.startswith("Do not drive Solang → Atal Tunnel (S) until")
+    assert plan.plan_b.startswith("Avoid Solang → Atal Tunnel (S) until")
     assert "Wait in Solang" in plan.plan_b and plan.hotel_request is None
     assert p.check_plan(plan) == []
+
+
+@pytest.mark.parametrize("status", ["closed", "restricted_4x4", "one_way", "open", "unknown"])
+@pytest.mark.parametrize("source", ["Kullu Police", "IMD", "2WD drivers' forum"])
+def test_fallback_template_always_passes_the_style_check(store, status, source):
+    trip, days, decision = _amber_solang(store)
+    raw = sig(["SOL-ATS"], status).model_copy(update={"source": source})
+    signals = p.to_road_signals(
+        item("x"), p.ExtractionResult(is_road_status_report=True, reason="r", signals=[raw]), NOW
+    )[0]
+    plan = p.fallback_plan(trip, days, decision, NOW, signals)
+    assert p.check_plan(plan) == [], plan.alert_text
+
+
+def test_fallback_template_weather_only(store):
+    trip, days, decision = _amber_solang(store)
+    wx = WeatherSnapshot(
+        segment_id="SOL-ATS",
+        fetched_at=NOW,
+        snowfall_cm_next_12h=18.0,
+        snowfall_cm_next_24h=25.0,
+        min_temp_c_next_12h=-8.0,
+    )
+    plan = p.fallback_plan(trip, days, decision, NOW, [], [wx])
+    assert "18 cm of snow forecast in the next 12 h" in plan.alert_text
+    assert p.check_plan(plan) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Road is restricted_4x4 near SOL-ATS",
+            "internal codes or numbers (SOL-ATS, restricted_4x4)",
+        ),
+        ("Traffic one_way, confidence 0.9", "internal codes or numbers (confidence, one_way)"),
+        ("Your 2wd car", "internal codes or numbers (2wd)"),
+        ("You cannot reach Sissu", "too certain (cannot)"),
+        ("Travel is impossible; safety guaranteed", "too certain (guaranteed, impossible)"),
+        ("You will not be able to cross", "too certain (will not be able)"),
+    ],
+)
+def test_style_problems(text, expected):
+    (problem,) = p.style_problems("alert_text", text)
+    assert expected in problem
+
+
+def test_style_violation_retries_then_falls_back(store):
+    coded = GOOD_PLAN.model_copy(
+        update={"alert_text": "Sun 20 Dec, ATN-SIS: closed, confidence 0.9. You cannot go."}
+    )
+    plan = FakePlan(coded, coded)
+    report = run(store, [item(CLOSURE)], plan=plan)
+    assert report.plan_source == "fallback" and len(plan.calls) == 2
+    feedback = plan.calls[1][1]
+    assert "internal codes or numbers (ATN-SIS, confidence)" in feedback
+    assert "too certain (cannot)" in feedback
+    assert p.style_problems("alert_text", report.alert_text) == []
 
 
 def test_check_plan_rules():
@@ -351,7 +448,7 @@ def test_plan_context_is_plain_words_with_safe_stops(store):
     trip, days = store.get_trip(TRIP_ID), store.get_trip_days(TRIP_ID)
     decision = p.assess_trip(trip, days, [], [], NOW).model_copy(
         update={
-            "bands": {**dict.fromkeys(p.SEGMENT_BY_ID, "green"), "SOL-ATS": "amber"},
+            "bands": {**dict.fromkeys(p.SEGMENT_BY_ID, "green"), "SOL-ATS": "red"},
             "why": ["SOL-ATS: restricted_4x4 (police, 1.0h old, conf 0.7)"],
         }
     )
@@ -363,18 +460,79 @@ def test_plan_context_is_plain_words_with_safe_stops(store):
         NOW,
     )[0]
     on_green = p.to_road_signals(item("y"), CLOSURE_RESULT, NOW)[0]  # ATN-SIS is green here
-    ctx = p.plan_context(trip, days, decision, NOW, on_bad + on_green)
+    wx = WeatherSnapshot(
+        segment_id="SOL-ATS",
+        fetched_at=NOW,
+        snowfall_cm_next_12h=12.0,
+        snowfall_cm_next_24h=20.0,
+        min_temp_c_next_12h=-6.0,
+    )
+    ctx = p.plan_context(trip, days, decision, NOW, on_bad + on_green, [wx])
+    assert ctx["trip"]["vehicle"] == "a two-wheel-drive car"
     sunday = next(d for d in ctx["remaining_days"] if d["day"] == "Sun 20 Dec")
-    assert sunday["safe_stop"] == "Solang"
-    assert all("safe_stop" not in d for d in ctx["remaining_days"] if d is not sunday)
-    assert ctx["why_bands"] == [
-        "Solang → Atal Tunnel (S): open only to 4x4 vehicles (police, 1.0h old, confidence 0.7)"
+    assert sunday["safe_stop"] == "Solang" and sunday["hotel_change_needed"] is True
+    assert {"name": "Solang → Atal Tunnel (S)", "status": "avoid"} in sunday["segments"]
+    others = [d for d in ctx["remaining_days"] if d is not sunday]
+    assert all("safe_stop" not in d and "hotel_change_needed" not in d for d in others)
+    assert ctx["reports"] == [
+        "Solang → Atal Tunnel (S): open only to 4x4 vehicles. Police closed the road to Sissu. "
+        "(Lahaul-Spiti Police, 1 h ago)"
     ]
-    (report,) = ctx["reports"]
-    assert report.startswith("Solang → Atal Tunnel (S): open only to 4x4 vehicles. Police closed")
-    assert "1.0 h ago" in report
+    assert ctx["weather"] == [
+        "Solang → Atal Tunnel (S): 12 cm of snow forecast in the next 12 h, low of -6 °C "
+        "(icy roads likely) (forecast)"
+    ]
     text = str(ctx)
-    assert "restricted_4x4" not in text and "SOL-ATS" not in text
+    assert not p.BANNED_TOKENS.search(text) and "0." not in text
+
+
+# --- hotel draft rule --------------------------------------------------------------------------
+
+
+def test_no_draft_when_red_is_only_today(store):
+    sunday = NOW + timedelta(days=1)  # Sun 20 Dec, the Sissu day, is today now
+    published = sunday - timedelta(minutes=10)
+    closure = FeedItem(
+        item_id=feed_item_id(None, CLOSURE, published),
+        feed="news",
+        title=CLOSURE,
+        published=published,
+        summary="x",
+        matched_segments=["ATN-SIS"],
+    )
+    report = run(store, [closure], now=sunday)
+    assert report.bands["ATN-SIS"] == "red" and report.alerted
+    assert report.draft_id is None  # the model offered a hotel_request; the rule says no
+
+
+def test_no_draft_for_amber_future_day(store):
+    one_way = p.ExtractionResult(
+        is_road_status_report=True, reason="r", signals=[sig(["SOL-ATS"], "one_way")]
+    )
+    title = "One-way traffic beyond Solang"
+    report = run(store, [item(title)], extract=FakeExtract({title: one_way}))
+    assert report.bands["SOL-ATS"] == "amber" and report.alerted and report.draft_id is None
+
+
+def test_draft_uses_template_when_model_gives_none_or_codes(store):
+    for hotel_request in (None, "Move our SOL-ATS trip, restricted_4x4 now"):
+        plan = FakePlan(GOOD_PLAN.model_copy(update={"hotel_request": hotel_request}))
+        report = run(store, [item(CLOSURE)], plan=plan)
+        draft = store.get_draft(TRIP_ID, report.draft_id)
+        assert draft.body.startswith("Hello,")
+        assert "Mon 21 Dec" not in draft.body and "Sun 20 Dec" in draft.body
+        assert not p.BANNED_TOKENS.search(draft.body)
+        store.state["decisions"].clear()  # next loop iteration alerts again
+
+
+def test_draft_goes_to_the_trip_hotel_email(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_HOTEL_EMAIL", "env@example.org")
+    store = LocalStore(tmp_path, demo_dates=True, today=date(2026, 12, 19))
+    store.trips = [
+        t.model_copy(update={"hotel_email": "frontdesk@hotel.example"}) for t in store.trips
+    ]
+    report = run(store, [item(CLOSURE)])
+    assert store.get_draft(TRIP_ID, report.draft_id).to == "frontdesk@hotel.example"
 
 
 def test_old_items_are_skipped_without_a_model_call(store):

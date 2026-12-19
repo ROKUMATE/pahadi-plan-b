@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from agent.places import off_corridor_places
 from agent.prompts import EXTRACT_BROWSE_HINT, EXTRACT_SYSTEM, PLAN_SYSTEM
-from agent.scoring import assess_trip, upcoming_segments
+from agent.scoring import assess_trip, signal_risk, upcoming_segments, weather_risk
 from shared import config
 from shared.corridor import IST, SEGMENT_BY_ID, SEGMENTS
 from shared.schemas import (
@@ -39,6 +39,7 @@ from shared.schemas import (
     SourceType,
     Trip,
     TripDay,
+    WeatherSnapshot,
 )
 from shared.store import Store
 
@@ -316,7 +317,8 @@ def to_road_signals(
 ) -> tuple[list[RoadSignal], int]:
     """Validate the model's signals: drop any with an unknown segment id or older than
     SIGNAL_LOOKBACK, force source_type from the feed, fall back to item.published for a
-    missing/odd reported_at, keep evidence to one line. Returns (signals, dropped)."""
+    missing/odd reported_at, keep evidence to one line, snap confidence to 0.5/0.7/0.9.
+    Returns (signals, dropped)."""
     if not result.is_road_status_report:
         return [], 0
     kept: list[RoadSignal] = []
@@ -347,29 +349,88 @@ def to_road_signals(
                 source_type=source_type,
                 url=item.url,
                 evidence=evidence,
-                confidence=min(1.0, max(0.0, raw.confidence)),
+                confidence=snap_confidence(raw.confidence),
             )
         )
     return kept, dropped
 
 
+# Coarse confidence levels: the model's 0.85 vs 0.9 is noise, and snapping it keeps bands from
+# flip-flopping between otherwise identical runs.
+CONFIDENCE_LEVELS = (0.5, 0.7, 0.9)
+
+
+def snap_confidence(value: float) -> float:
+    """Nearest of CONFIDENCE_LEVELS (ties go up)."""
+    return min(CONFIDENCE_LEVELS, key=lambda level: (abs(level - value), -level))
+
+
 STATUS_WORDS = {
     "closed": "closed",
     "restricted_4x4": "open only to 4x4 vehicles",
-    "one_way": "one-way traffic",
+    "one_way": "one-way traffic only",
     "open": "open",
     "unknown": "hazard warning, road status unknown",
 }
+BAND_WORDS = {"red": "avoid", "amber": "caution", "green": "clear"}
+CONDITION_WORDS = {  # for the fallback alert: "<day>, <segment>: reported closed (who, when)"
+    "closed": "reported closed",
+    "restricted_4x4": "reported open only to 4x4 vehicles",
+    "one_way": "reported one-way traffic only",
+    "open": "reported open",
+    "unknown": "hazard warning in force",
+}
+VEHICLE_WORDS = {"2wd": "a two-wheel-drive car", "4x4": "a 4x4"}
 MAX_PLAN_EVIDENCE = 8
 
 
-def _plain_reason(text: str) -> str:
-    """'ATN-SIS: restricted_4x4 (police, 1.2h old, conf 0.9)' -> segment name + plain words."""
-    seg, _, rest = text.partition(": ")
-    for code in ("restricted_4x4", "one_way", "unknown"):
-        rest = re.sub(rf"\b{code}\b", STATUS_WORDS[code], rest)
-    rest = rest.replace("conf ", "confidence ")
-    return f"{SEGMENT_BY_ID[seg]['name'] if seg in SEGMENT_BY_ID else seg}: {rest}"
+def ago(then: datetime, now: datetime) -> str:
+    """'just now', '12 min ago', '3 h ago', '2 days ago'."""
+    minutes = max(0, round((now - then).total_seconds() / 60))
+    if minutes < 2:
+        return "just now"
+    if minutes < 60:
+        return f"{minutes} min ago"
+    if minutes < 48 * 60:
+        return f"{round(minutes / 60)} h ago"
+    return f"{round(minutes / 1440)} days ago"
+
+
+def _segment_names(seg_ids: list[str]) -> str:
+    return " / ".join(SEGMENT_BY_ID[s]["name"] for s in seg_ids)
+
+
+def report_line(sig: RoadSignal, now: datetime) -> str:
+    """'Atal Tunnel (N) → Sissu: closed. <evidence> (Lahaul-Spiti Police, 12 min ago)'."""
+    return (
+        f"{_segment_names(sig.segment_ids)}: {STATUS_WORDS[sig.status]}. {sig.evidence} "
+        f"({sig.source}, {ago(sig.reported_at, now)})"
+    )
+
+
+def weather_line(wx: WeatherSnapshot) -> str | None:
+    if weather_risk(wx) <= 0:
+        return None
+    bits = []
+    if wx.snowfall_cm_next_12h > 0:
+        bits.append(f"{wx.snowfall_cm_next_12h:.0f} cm of snow forecast in the next 12 h")
+    if wx.min_temp_c_next_12h < 0:
+        bits.append(f"low of {wx.min_temp_c_next_12h:.0f} °C (icy roads likely)")
+    if wx.min_visibility_m_next_12h is not None and wx.min_visibility_m_next_12h < 1000:
+        bits.append(f"visibility down to {wx.min_visibility_m_next_12h:.0f} m")
+    if not bits:
+        return None
+    return f"{SEGMENT_BY_ID[wx.segment_id]['name']}: {', '.join(bits)} (forecast)"
+
+
+def red_future_days(days: list[TripDay], decision: Decision, now: datetime) -> list[TripDay]:
+    """Days after today whose planned driving uses a segment that is red in this decision."""
+    today = now.astimezone(IST).date()
+    return [
+        d
+        for d in days
+        if d.date > today and any(decision.bands.get(s) == "red" for s in d.segment_ids)
+    ]
 
 
 def plan_context(
@@ -378,46 +439,77 @@ def plan_context(
     decision: Decision,
     now: datetime,
     signals: list[RoadSignal] = (),
+    weather: list[WeatherSnapshot] = (),
 ) -> dict:
-    """What the PLAN step sees: the remaining days with bands and a safe stop, the vehicle, the
-    reasons behind the bands and the newest reports on affected segments, all in plain words."""
+    """What the PLAN step sees, all in plain words (no ids, codes or numbers it could echo):
+    the remaining days with a status per segment and a safe stop, the newest reports on affected
+    segments ("source, 12 min ago") and the weather behind any amber/red band."""
     today = now.astimezone(IST).date()
     bad = {s for s, band in decision.bands.items() if band != "green"}
-    evidence = [
-        f"{' / '.join(SEGMENT_BY_ID[x]['name'] for x in sig.segment_ids)}: "
-        f"{STATUS_WORDS[sig.status]}. {sig.evidence} ({sig.source}, "
-        f"{(now - sig.reported_at).total_seconds() / 3600:.1f} h ago, "
-        f"confidence {sig.confidence:g})"
+    hotel_days = {d.date for d in red_future_days(days, decision, now)}
+    reports = [
+        report_line(sig, now)
         for sig in sorted(signals, key=lambda x: x.reported_at, reverse=True)
         if bad & set(sig.segment_ids)
     ][:MAX_PLAN_EVIDENCE]
+    forecasts = [
+        line for wx in weather if wx.segment_id in bad and (line := weather_line(wx)) is not None
+    ]
     return {
-        "now": now.astimezone(IST).isoformat(timespec="minutes"),
-        "trip": {"label": trip.label, "vehicle": trip.vehicle},
-        "remaining_days": [_day_context(d, decision) for d in days if d.date >= today],
-        "why_bands": [_plain_reason(w) for w in decision.why],
-        "reports": evidence,
+        "now": now.astimezone(IST).strftime("%a %d %b, %H:%M IST"),
+        "trip": {"label": trip.label, "vehicle": VEHICLE_WORDS[trip.vehicle]},
+        "remaining_days": [
+            _day_context(d, decision, d.date in hotel_days) for d in days if d.date >= today
+        ],
+        "reports": reports,
+        "weather": forecasts,
     }
 
 
-def _day_context(day: TripDay, decision: Decision) -> dict:
+def _day_context(day: TripDay, decision: Decision, hotel_change: bool) -> dict:
     bad = [s for s in day.segment_ids if decision.bands.get(s, "green") != "green"]
-    context = {
-        "date": day.date.isoformat(),
+    context: dict[str, Any] = {
         "day": day.date.strftime("%a %d %b"),
         "activity": day.activity,
         "segments": [
-            {
-                "name": SEGMENT_BY_ID[s]["name"],
-                "band": decision.bands.get(s, "green"),
-                "risk": decision.segment_risks.get(s, 0.0),
-            }
+            {"name": SEGMENT_BY_ID[s]["name"], "status": BAND_WORDS[decision.bands.get(s, "green")]}
             for s in day.segment_ids
         ],
     }
     if bad:
         context["safe_stop"] = SAFE_STOP[bad[0]]
+    if hotel_change:
+        context["hotel_change_needed"] = True
     return context
+
+
+# Deterministic style guard for what the family reads. Internal codes and numbers make the alert
+# look machine-made; certainty words overstate what a news report can tell us.
+_SEGMENT_IDS = "|".join(re.escape(seg["id"]) for seg in SEGMENTS)
+BANNED_TOKENS = re.compile(
+    rf"restricted_4x4|one_way|confidence|\b2\s?wd\b|\b(?:{_SEGMENT_IDS})\b", re.IGNORECASE
+)
+OVERCONFIDENT = re.compile(
+    r"\bcannot\b|\bcan not\b|\bwill not be able\b|\bimpossible\b|\bguarantee(?:d|s)?\b",
+    re.IGNORECASE,
+)
+
+
+def style_problems(field: str, text: str) -> list[str]:
+    problems = []
+    codes = sorted({m.group(0) for m in BANNED_TOKENS.finditer(text)})
+    if codes:
+        problems.append(
+            f"{field} uses internal codes or numbers ({', '.join(codes)}): write plain words, "
+            'e.g. "open only to 4x4 vehicles", "two-wheel-drive car", the segment name'
+        )
+    certain = sorted({m.group(0).lower() for m in OVERCONFIDENT.finditer(text)})
+    if certain:
+        problems.append(
+            f'{field} sounds too certain ({", ".join(certain)}): say "reports say", '
+            '"likely" or "may not be possible" instead'
+        )
+    return problems
 
 
 def check_plan(plan: AlertPlan) -> list[str]:
@@ -435,6 +527,8 @@ def check_plan(plan: AlertPlan) -> list[str]:
             f"plan_b names places outside the corridor: {', '.join(off)}. "
             "Use only the places listed in the instructions."
         )
+    problems += style_problems("alert_text", plan.alert_text)
+    problems += style_problems("plan_b", plan.plan_b)
     return problems
 
 
@@ -451,26 +545,57 @@ SAFE_STOP = {
 }
 
 
-def fallback_plan(trip: Trip, days: list[TripDay], decision: Decision, now: datetime) -> AlertPlan:
-    """Deterministic advisory from decision.why, used when the model's plan fails twice."""
+def _worst_condition(
+    seg_id: str,
+    vehicle: str,
+    signals: list[RoadSignal],
+    weather: list[WeatherSnapshot],
+    now: datetime,
+    with_source: bool,
+) -> str:
+    touching = [s for s in signals if seg_id in s.segment_ids]
+    if touching:
+        top = max(touching, key=lambda s: (signal_risk(s, now, vehicle), s.reported_at))
+        words = CONDITION_WORDS[top.status]
+        return f"{words} ({top.source}, {ago(top.reported_at, now)})" if with_source else words
+    wx = next((w for w in weather if w.segment_id == seg_id), None)
+    if wx is not None and (line := weather_line(wx)) is not None:
+        return line.split(": ", 1)[1]
+    return "risky conditions reported"
+
+
+def fallback_plan(
+    trip: Trip,
+    days: list[TripDay],
+    decision: Decision,
+    now: datetime,
+    signals: list[RoadSignal] = (),
+    weather: list[WeatherSnapshot] = (),
+) -> AlertPlan:
+    """Deterministic advisory used when the model's plan fails twice. It follows the same style
+    rules as the model (check_plan passes): plain words, sources as "who, when", no certainty."""
     bad = [s for s in decision.bands if decision.bands[s] != "green"]
     worst = max(bad, key=lambda s: (decision.segment_risks[s], -_SEGMENT_ORDER[s]))
     today = now.astimezone(IST).date()
     day = next((d for d in days if d.date >= today and worst in d.segment_ids), None)
     first_bad = next((s for s in day.segment_ids if s in bad), worst) if day else worst
     when = day.date.strftime("%a %d %b") if day else "Coming days"
-    reason = decision.why[0].split(": ", 1)[-1] if decision.why else "risk reported"
-    alert = (
-        f"{when}, {SEGMENT_BY_ID[worst]['name']}: {decision.bands[worst].upper()} risk. "
-        f"Reports: {reason}. Advisory only; follow police instructions."
-    )
     names = ", ".join(SEGMENT_BY_ID[s]["name"] for s in sorted(bad, key=_SEGMENT_ORDER.__getitem__))
     plan_b = (
-        f"Do not drive {names} until the police or the district administration say it is open. "
-        f"Wait in {SAFE_STOP[first_bad]} and check the latest updates before setting out. "
+        f"Avoid {names} until the police or the district administration report the road open. "
+        f"Wait in {SAFE_STOP[first_bad]} and check for updates before setting out. "
         "Follow all police instructions."
     )
-    return AlertPlan(alert_text=_one_line(alert, ALERT_MAX_CHARS), plan_b=plan_b)
+    for with_source in (True, False):  # a source name could itself trip the style check
+        condition = _worst_condition(worst, trip.vehicle, signals, weather, now, with_source)
+        alert = (
+            f"{when}, {SEGMENT_BY_ID[worst]['name']}: {condition}. Plans for that day may need "
+            "to change. Advisory only; follow police instructions."
+        )
+        plan = AlertPlan(alert_text=_one_line(alert, ALERT_MAX_CHARS), plan_b=plan_b)
+        if not check_plan(plan):
+            break
+    return plan
 
 
 def make_plan(
@@ -481,9 +606,10 @@ def make_plan(
     now: datetime,
     report: RunReport,
     signals: list[RoadSignal] = (),
+    weather: list[WeatherSnapshot] = (),
 ) -> tuple[AlertPlan, PlanSource]:
     """PLAN with a guard: validate, retry once with the problems, then fall back to a template."""
-    context = plan_context(trip, days, decision, now, signals)
+    context = plan_context(trip, days, decision, now, signals, weather)
     feedback: str | None = None
     for source in ("model", "model_retry"):
         try:
@@ -499,14 +625,35 @@ def make_plan(
             return plan, source  # type: ignore[return-value]
         report.errors.append(f"plan ({source}) rejected: {'; '.join(problems)}"[:300])
         feedback = "\n".join(f"- {p}" for p in problems)
-    return fallback_plan(trip, days, decision, now), "fallback"
+    return fallback_plan(trip, days, decision, now, signals, weather), "fallback"
+
+
+def hotel_request_text(
+    model_text: str | None, trip: Trip, hotel_days: list[TripDay], decision: Decision
+) -> str:
+    """The model's wording if it wrote a clean one, else a template sentence."""
+    if model_text and model_text.strip() and not BANNED_TOKENS.search(model_text):
+        return model_text.strip()
+    parts = []
+    for d in hotel_days:
+        red = [s for s in d.segment_ids if decision.bands.get(s) == "red"]
+        parts.append(
+            f"{d.date:%a %d %b} ({d.activity.rstrip('.')}; road reports for {_segment_names(red)})"
+        )
+    return (
+        "Hello,\n\n"
+        f"We are staying with you during our trip ({trip.label}). Current road reports suggest "
+        f"our plan for {'; '.join(parts)} may not be possible. Could you please help us adjust "
+        "our booking or arrangements for that day, for example moving an excursion or keeping "
+        "the room an extra night if we need it?\n\nThank you."
+    )
 
 
 def make_draft(trip: Trip, body: str, now: datetime) -> Draft:
     return Draft(
         draft_id=secrets.token_hex(6),  # short: Telegram callback_data is capped at 64 bytes
         trip_id=trip.trip_id,
-        to=os.environ.get(HOTEL_EMAIL_ENV) or HOTEL_EMAIL_PLACEHOLDER,
+        to=trip.hotel_email or os.environ.get(HOTEL_EMAIL_ENV) or HOTEL_EMAIL_PLACEHOLDER,
         subject=f"Change request: {trip.label}"[:150],
         body=body.strip(),
         status="PENDING",
@@ -587,13 +734,9 @@ def run(
     days = store.get_trip_days(trip.trip_id)
     upcoming = upcoming_segments(trip, days, now)
     recent = store.signals_for_segments(upcoming, now - SIGNAL_LOOKBACK)
+    weather = list(store.latest_weather(upcoming).values())
     decision = assess_trip(
-        trip,
-        days,
-        recent,
-        list(store.latest_weather(upcoming).values()),
-        now,
-        previous=store.latest_decision(trip.trip_id),
+        trip, days, recent, weather, now, previous=store.latest_decision(trip.trip_id)
     )
 
     # PLAN (only when something changed and something is not green)
@@ -601,12 +744,18 @@ def run(
     needs_alert = decision.changed and any(b != "green" for b in decision.bands.values())
     if needs_alert:
         t = time.perf_counter()
-        alert_plan, report.plan_source = make_plan(plan, trip, days, decision, now, report, recent)
+        alert_plan, report.plan_source = make_plan(
+            plan, trip, days, decision, now, report, recent, weather
+        )
         decision = decision.model_copy(
             update={"alert_text": alert_plan.alert_text, "plan_b": alert_plan.plan_b}
         )
-        if alert_plan.hotel_request and alert_plan.hotel_request.strip():
-            draft = make_draft(trip, alert_plan.hotel_request, now)
+        # Hotel draft by rule, not by the model's choice: a FUTURE day's driving uses a red
+        # segment. The model only words it (template if it didn't).
+        hotel_days = red_future_days(days, decision, now)
+        if hotel_days:
+            body = hotel_request_text(alert_plan.hotel_request, trip, hotel_days, decision)
+            draft = make_draft(trip, body, now)
             store.put_draft(draft)
             report.draft_id = draft.draft_id
         report.timings_s["plan"] = round(time.perf_counter() - t, 2)

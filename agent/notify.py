@@ -37,6 +37,7 @@ MAX_CALLBACK_BYTES = 64  # Telegram's callback_data limit
 PLAN_B_MAX_CHARS = 1500
 
 BAND_ICON = {"red": "🔴", "amber": "🟠", "green": "🟢"}
+BAND_WORD = {"red": "avoid", "amber": "caution", "green": "clear"}
 
 for _noisy in ("httpx", "httpcore"):  # their INFO logs print request URLs, i.e. the bot token
     logging.getLogger(_noisy).setLevel(logging.WARNING)
@@ -83,8 +84,7 @@ def message_html(trip: Trip, decision: Decision, draft: Draft | None) -> str:
     if bad:
         lines += ["", "<b>Segments</b>"]
         lines += [
-            f"{BAND_ICON[decision.bands[s]]} {esc(names[s])} "
-            f"({decision.segment_risks.get(s, 0.0):.2f})"
+            f"{BAND_ICON[decision.bands[s]]} {esc(names[s])}: {BAND_WORD[decision.bands[s]]}"
             for s in bad
         ]
     if draft is not None:
