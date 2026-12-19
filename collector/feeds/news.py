@@ -48,3 +48,7 @@ def parse(raw: str, now: datetime) -> list[FeedItem]:
             )
         )
     return items
+
+
+def entry_count(raw: str) -> int:
+    return len(rss_entries(raw))

@@ -1,4 +1,4 @@
-"""Smoke test: collector modules import cleanly and every feed exposes fetch/parse."""
+"""Smoke test: collector modules import cleanly and every feed exposes the same interface."""
 
 import importlib
 
@@ -14,5 +14,5 @@ def test_handler_imports():
 @pytest.mark.parametrize("feed", FEEDS)
 def test_feed_interface(feed):
     module = importlib.import_module(f"collector.feeds.{feed}")
-    assert callable(module.fetch)
-    assert callable(module.parse)
+    for name in ("fetch", "parse", "entry_count"):
+        assert callable(getattr(module, name)), name

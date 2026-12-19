@@ -100,3 +100,9 @@ def parse(raw: str, now: datetime) -> list[WeatherSnapshot]:
             )
         )
     return snapshots
+
+
+def entry_count(raw: str) -> int:
+    """Locations in the response (one per checkpoint)."""
+    data = json.loads(raw)
+    return len(data) if isinstance(data, list) else 1

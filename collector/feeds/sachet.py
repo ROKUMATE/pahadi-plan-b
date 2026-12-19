@@ -13,7 +13,7 @@ text matching finds the English, district-named ones (e.g. IMD avalanche/snow wa
 from datetime import datetime
 from html.parser import HTMLParser
 
-from collector.feeds import alert_item, alerts_from_rss, http_get, parse_rfc822
+from collector.feeds import alert_item, alerts_from_rss, http_get, parse_rfc822, rss_entries
 from shared.schemas import FeedItem
 
 URL = "https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml"
@@ -58,10 +58,14 @@ class _ListingParser(HTMLParser):
             self._date.append(data)
 
 
+def _is_rss(raw: str) -> bool:
+    head = raw.lstrip()[:500].lower()
+    return head.startswith("<?xml") or "<rss" in head
+
+
 def parse(raw: str, now: datetime) -> list[FeedItem]:
     """Recent alerts about our Himachal districts, as FeedItems (summary = full alert text)."""
-    head = raw.lstrip()[:500].lower()
-    if head.startswith("<?xml") or "<rss" in head:
+    if _is_rss(raw):
         return alerts_from_rss(raw, now, "sachet")
 
     listing = _ListingParser()
@@ -76,3 +80,13 @@ def parse(raw: str, now: datetime) -> list[FeedItem]:
         if item is not None:
             items.append(item)
     return items
+
+
+def entry_count(raw: str) -> int:
+    """Alerts in the document, before filtering."""
+    if _is_rss(raw):
+        return len(rss_entries(raw))
+    listing = _ListingParser()
+    listing.feed(raw)
+    listing.close()
+    return len(listing.rows)

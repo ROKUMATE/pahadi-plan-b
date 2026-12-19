@@ -21,6 +21,9 @@ web/dist/
 cdk.out/
 cdk.context.json
 
+# Local collector state and raw snapshots (python -m collector.handler --local)
+.local/
+
 # Secrets & local env
 .env*
 !.env.example

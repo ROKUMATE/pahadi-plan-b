@@ -7,7 +7,7 @@ the same as SACHET: recent, and about our Himachal districts. Note: when the sam
 
 from datetime import datetime
 
-from collector.feeds import alerts_from_rss, http_get
+from collector.feeds import alerts_from_rss, http_get, rss_entries
 from shared.schemas import FeedItem
 
 URL = "https://cap-sources.s3.amazonaws.com/in-imd-en/rss.xml"
@@ -19,3 +19,7 @@ def fetch() -> str:
 
 def parse(raw: str, now: datetime) -> list[FeedItem]:
     return alerts_from_rss(raw, now, "imd")
+
+
+def entry_count(raw: str) -> int:
+    return len(rss_entries(raw))

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from collector.feeds import himachal_segments, imd, news, openmeteo, sachet
-from shared.corridor import IST, SEGMENTS, match_segments
+from shared.corridor import SEGMENTS, match_segments
 from shared.schemas import FeedItem, feed_item_id
 
 ALL_SEGMENTS = [seg["id"] for seg in SEGMENTS]
@@ -40,32 +40,9 @@ def test_openmeteo_sample(sample, captured_at):
     assert by_seg["MNL-SOL"].snowfall_cm_next_12h == by_seg["SOL-ATS"].snowfall_cm_next_12h > 0
 
 
-def synthetic_forecast(now: datetime, heavy_point: tuple[float, float] | None = None) -> str:
-    """Open-Meteo-shaped JSON for every checkpoint: 48 IST hours from today 00:00."""
-    start = now.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
-    times = [(start + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(48)]
-    locations = []
-    for point in openmeteo.checkpoints():
-        heavy = point == heavy_point
-        locations.append(
-            {
-                "latitude": point[0],
-                "longitude": point[1],
-                "utc_offset_seconds": 19800,
-                "hourly": {
-                    "time": times,
-                    "snowfall": [1.0 if heavy else 0.0] * 48,
-                    "temperature_2m": [-6.0 if heavy else 4.0] * 48,
-                    "visibility": [150.0 if heavy else None] * 48,
-                },
-            }
-        )
-    return json.dumps(locations)
-
-
-def test_openmeteo_worst_checkpoint_and_windows():
+def test_openmeteo_worst_checkpoint_and_windows(forecast):
     solang = (32.32, 77.15)  # end of MNL-SOL, start of SOL-ATS
-    snaps = {s.segment_id: s for s in openmeteo.parse(synthetic_forecast(NOW, solang), NOW)}
+    snaps = {s.segment_id: s for s in openmeteo.parse(forecast(NOW, solang), NOW)}
     for seg_id in ("MNL-SOL", "SOL-ATS"):
         assert snaps[seg_id].snowfall_cm_next_12h == 12.0  # 1 cm/h, 12 slots in (now, now+12h]
         assert snaps[seg_id].snowfall_cm_next_24h == 24.0
@@ -75,14 +52,25 @@ def test_openmeteo_worst_checkpoint_and_windows():
     assert snaps["KUL-MNL"].min_visibility_m_next_12h is None  # model had no visibility
 
 
-def test_openmeteo_skips_segments_outside_forecast_window():
-    stale = synthetic_forecast(NOW)
-    assert openmeteo.parse(stale, NOW + timedelta(days=5)) == []
+def test_openmeteo_skips_segments_outside_forecast_window(forecast):
+    assert openmeteo.parse(forecast(NOW), NOW + timedelta(days=5)) == []
 
 
-def test_openmeteo_rejects_wrong_location_count():
+def test_openmeteo_rejects_wrong_location_count(forecast):
     with pytest.raises(ValueError):
-        openmeteo.parse(json.dumps(json.loads(synthetic_forecast(NOW))[:3]), NOW)
+        openmeteo.parse(json.dumps(json.loads(forecast(NOW))[:3]), NOW)
+
+
+@pytest.mark.parametrize(
+    ("module", "name", "expected"),
+    [
+        (openmeteo, "openmeteo.json", 11),
+        (sachet, "sachet.xml", 100),
+        (imd, "imd.xml", 0),
+    ],
+)
+def test_entry_counts(sample, module, name, expected):
+    assert module.entry_count(sample(name)) == expected
 
 
 # --- Himachal filter -------------------------------------------------------------------------

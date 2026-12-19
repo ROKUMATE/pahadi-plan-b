@@ -26,6 +26,7 @@ pip install -r agent/requirements.txt -r collector/requirements.txt \
             -r api/requirements.txt -r infra/requirements.txt ruff pytest pre-commit
 pre-commit install
 ruff check . && pytest            # run from the repo root
+python -m collector.handler --local [--offline] [--reset]   # one collector tick, no AWS
 cd infra && cdk synth             # needs the CDK CLI: npm i -g aws-cdk
 ```
 
