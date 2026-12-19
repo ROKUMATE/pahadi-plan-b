@@ -1,18 +1,35 @@
-import { useState } from "react";
-import type { FormEvent } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bell,
+  Car,
+  Check,
+  ClipboardPaste,
+  LoaderCircle,
+  Mail,
+  Plus,
+  Radar,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { createTrip, parseItinerary } from "../api";
+import Snow from "../components/Snow";
+import { Button, Card, Eyebrow, Skeleton } from "../components/ui";
 import { SEGMENTS, toggleSegment } from "../lib/corridor";
+import { fmtDay, plural } from "../lib/format";
 import type { ParsedDay, Vehicle } from "../types";
-import ui from "../ui.module.css";
-import styles from "./Setup.module.css";
 
 export const SAMPLE =
   "Dec 26 drive Delhi to Manali, 27 Sissu snow day, 28 Solang, 29 back to Delhi";
 
 const MAX_DAYS = 30;
+const STEPS = ["Paste", "Review", "Watch"] as const;
 
-function checkDays(days: ParsedDay[]): string | null {
+export function checkDays(days: ParsedDay[]): string | null {
   if (days.length === 0) return "Add at least one day.";
   const dates = days.map((d) => d.date);
   if (dates.some((d) => !d)) return "Every day needs a date.";
@@ -25,13 +42,155 @@ function checkDays(days: ParsedDay[]): string | null {
   return null;
 }
 
+const field =
+  "h-10 w-full rounded-control border border-line-strong bg-night/70 px-3 text-sm text-snow placeholder:text-muted/70 transition-colors focus:border-glacier/60 focus:outline-none focus:ring-2 focus:ring-glacier/20";
+const label = "mb-1.5 block text-[12px] font-medium text-muted";
+
+function Stepper({ step }: { step: number }) {
+  return (
+    <ol className="flex items-center gap-3" aria-label="Steps">
+      {STEPS.map((name, i) => {
+        const done = i < step;
+        const current = i === step;
+        return (
+          <li
+            key={name}
+            className="flex items-center gap-3"
+            aria-current={current ? "step" : undefined}
+          >
+            <span className="flex items-center gap-2">
+              <span
+                className={`grid size-6 place-items-center rounded-full font-mono text-[11px] ring-1 ring-inset transition-colors ${
+                  done
+                    ? "bg-glacier text-night ring-glacier"
+                    : current
+                      ? "bg-glacier/10 text-glacier ring-glacier/60"
+                      : "text-muted ring-line-strong"
+                }`}
+              >
+                {done ? (
+                  <Check size={13} strokeWidth={3} aria-hidden="true" />
+                ) : (
+                  i + 1
+                )}
+              </span>
+              <span
+                className={`text-[13px] font-medium ${current || done ? "text-snow" : "text-muted"}`}
+              >
+                {name}
+              </span>
+            </span>
+            {i < STEPS.length - 1 && (
+              <span
+                className={`h-px w-10 ${done ? "bg-glacier/60" : "bg-line-strong"}`}
+                aria-hidden="true"
+              />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function ErrorNote({ children }: { children: ReactNode }) {
+  return (
+    <p
+      role="alert"
+      className="rounded-control border border-blocked/30 bg-blocked/10 px-3 py-2 text-[13px] text-[#fda4af]"
+    >
+      {children}
+    </p>
+  );
+}
+
+const slide = {
+  initial: { opacity: 0, x: 24 },
+  animate: { opacity: 1, x: 0 },
+  exit: { opacity: 0, x: -24 },
+  transition: { duration: 0.3, ease: [0.22, 1, 0.36, 1] as const },
+};
+
+function Armed({
+  days,
+  segments,
+  chat,
+  onOpen,
+}: {
+  days: number;
+  segments: number;
+  chat: boolean;
+  onOpen: () => void;
+}) {
+  const reduce = useReducedMotion();
+  const lines = [
+    `Trip saved · ${plural(days, "day")}`,
+    `Watching ${plural(segments, "road segment")} every 30 minutes`,
+    chat ? "Alerts go to your Telegram chat" : "Alerts show on your dashboard",
+    "Hotel messages wait for your approval",
+  ];
+  return (
+    <div className="flex flex-col items-center py-6 text-center">
+      <div className="relative grid size-28 place-items-center">
+        {!reduce &&
+          [0, 1, 2].map((i) => (
+            <motion.span
+              key={i}
+              className="absolute inset-0 rounded-full border border-glacier/40"
+              initial={{ scale: 0.4, opacity: 0.8 }}
+              animate={{ scale: 1.5, opacity: 0 }}
+              transition={{
+                duration: 2.4,
+                delay: i * 0.8,
+                repeat: Infinity,
+                ease: "easeOut",
+              }}
+            />
+          ))}
+        <motion.span
+          initial={{ scale: 0.6, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ type: "spring", stiffness: 260, damping: 18 }}
+          className="grid size-16 place-items-center rounded-full bg-glacier/15 text-glacier ring-1 ring-glacier/50 shadow-[0_0_40px_-6px_rgb(125_211_252/0.6)]"
+        >
+          <ShieldCheck size={30} aria-hidden="true" />
+        </motion.span>
+      </div>
+      <h2 className="mt-6 font-display text-[34px] leading-tight">
+        Agent armed.
+      </h2>
+      <ul className="mt-5 space-y-2 text-left">
+        {lines.map((line, i) => (
+          <motion.li
+            key={line}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.3 + i * 0.25 }}
+            className="flex items-center gap-2.5 text-[14px] text-snow/90"
+          >
+            <span className="grid size-5 place-items-center rounded-full bg-clear/15 text-clear">
+              <Check size={12} strokeWidth={3} aria-hidden="true" />
+            </span>
+            {line}
+          </motion.li>
+        ))}
+      </ul>
+      <Button size="lg" className="mt-8" onClick={onOpen}>
+        Open the dashboard
+        <ArrowRight size={16} aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
 export default function Setup() {
   const navigate = useNavigate();
+  const [step, setStep] = useState(0);
   const [text, setText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
-  const [days, setDays] = useState<ParsedDay[] | null>(null);
-  const [label, setLabel] = useState("");
+  const [days, setDays] = useState<ParsedDay[]>([]);
+  const [tripLabel, setTripLabel] = useState("");
   const [vehicle, setVehicle] = useState<Vehicle>("2wd");
   const [vehicleKnown, setVehicleKnown] = useState(true);
   const [chatId, setChatId] = useState(import.meta.env.VITE_DEMO_CHAT_ID ?? "");
@@ -40,6 +199,7 @@ export default function Setup() {
   );
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
 
   const parse = async () => {
     setParsing(true);
@@ -47,9 +207,10 @@ export default function Setup() {
     try {
       const result = await parseItinerary(text);
       setDays(result.days);
-      setLabel(result.label);
+      setTripLabel(result.label);
       setVehicle(result.vehicle ?? "2wd");
       setVehicleKnown(result.vehicle !== null);
+      setStep(1);
     } catch (e) {
       setParseError(
         e instanceof Error ? e.message : "Could not read that itinerary.",
@@ -60,231 +221,411 @@ export default function Setup() {
   };
 
   const update = (i: number, patch: Partial<ParsedDay>) =>
-    setDays(
-      (cur) => cur && cur.map((d, j) => (j === i ? { ...d, ...patch } : d)),
-    );
+    setDays((cur) => cur.map((d, j) => (j === i ? { ...d, ...patch } : d)));
 
-  const problem = days ? checkDays(days) : null;
+  const problem = checkDays(days);
+  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
+  const segmentCount = new Set(days.flatMap((d) => d.segment_ids)).size;
 
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!days || problem) return;
+  const start = async () => {
     setCreating(true);
     setCreateError(null);
     try {
-      const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
       const { trip } = await createTrip({
-        label: label.trim() || "My winter trip",
+        label: tripLabel.trim() || "My winter trip",
         vehicle,
         start_date: sorted[0].date,
         days: sorted,
         chat_id: chatId.trim() || undefined,
         hotel_email: hotel.trim() || undefined,
       });
-      navigate(`/trip/${trip.trip_id}`);
+      setCreatedId(trip.trip_id);
     } catch (e) {
       setCreateError(
         e instanceof Error ? e.message : "Could not create the trip.",
       );
+    } finally {
       setCreating(false);
     }
   };
 
+  useEffect(() => {
+    if (!createdId) return;
+    const timer = setTimeout(() => navigate(`/trip/${createdId}`), 3200);
+    return () => clearTimeout(timer);
+  }, [createdId, navigate]);
+
   return (
-    <div className={styles.layout}>
-      <section className={ui.card} aria-labelledby="paste-h">
-        <h1 id="paste-h">Plan a trip</h1>
-        <div className={ui.field}>
-          <label htmlFor="itinerary">Paste your itinerary</label>
-          <textarea
-            id="itinerary"
-            className={ui.textarea}
-            value={text}
-            maxLength={4000}
-            placeholder={SAMPLE}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <span className={ui.hint}>
-            Dates and places in any format. Nothing is saved yet.
-          </span>
-        </div>
-        {parseError && (
-          <p className={ui.error} role="alert">
-            {parseError}
-          </p>
-        )}
-        <div className={styles.row}>
-          <button
-            className={ui.button}
-            onClick={() => void parse()}
-            disabled={parsing || !text.trim()}
-          >
-            {parsing ? "Reading…" : "Parse itinerary"}
-          </button>
-          <button
-            className={ui.buttonGhost}
-            type="button"
-            onClick={() => setText(SAMPLE)}
-          >
-            Use a sample
-          </button>
-        </div>
-      </section>
-
-      {days && (
-        <form className={ui.card} onSubmit={create} aria-labelledby="confirm-h">
-          <h2 id="confirm-h">Check what we understood</h2>
-          <p className={ui.hint}>
-            Fix anything that looks wrong. The road segments are what the agent
-            watches each day.
-          </p>
-          <div className={ui.field}>
-            <label htmlFor="label">Trip name</label>
-            <input
-              id="label"
-              className={ui.input}
-              value={label}
-              maxLength={120}
-              onChange={(e) => setLabel(e.target.value)}
-            />
+    <>
+      <Snow />
+      <div className="relative mx-auto max-w-[1080px] px-5 pb-20 pt-10">
+        <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <Eyebrow>New trip</Eyebrow>
+            <h1 className="mt-2 font-display text-[44px] leading-none tracking-[-0.01em]">
+              {step === 0
+                ? "Paste your itinerary"
+                : step === 1
+                  ? "Check what we understood"
+                  : "Ready to watch"}
+            </h1>
           </div>
+          <Stepper step={step} />
+        </div>
 
-          {days.map((day, i) => (
-            <div className={styles.day} key={i}>
-              <div className={styles.dayHead}>
-                <label>
-                  Date
-                  <input
-                    type="date"
-                    className={ui.input}
-                    value={day.date}
-                    onChange={(e) => update(i, { date: e.target.value })}
-                  />
+        <AnimatePresence mode="wait">
+          {step === 0 && (
+            <motion.div key="paste" {...slide}>
+              <Card className="p-6">
+                <label htmlFor="itinerary" className={label}>
+                  Your plan, in your own words. Dates and places in any format.
                 </label>
-                <label>
-                  Activity
-                  <input
-                    className={ui.input}
-                    value={day.activity}
-                    maxLength={300}
-                    onChange={(e) => update(i, { activity: e.target.value })}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className={ui.buttonGhost}
-                  onClick={() =>
-                    setDays((cur) => cur && cur.filter((_, j) => j !== i))
-                  }
-                  aria-label={`Remove day ${i + 1}`}
-                >
-                  Remove
-                </button>
-              </div>
-              <fieldset className={styles.chips}>
-                <legend>Roads driven this day</legend>
-                {SEGMENTS.map((seg) => (
-                  <button
-                    type="button"
-                    key={seg.id}
-                    className={styles.chip}
-                    aria-pressed={day.segment_ids.includes(seg.id)}
-                    onClick={() =>
-                      update(i, {
-                        segment_ids: toggleSegment(day.segment_ids, seg.id),
-                      })
-                    }
-                  >
-                    {seg.name}
-                  </button>
-                ))}
-              </fieldset>
-            </div>
-          ))}
-          <button
-            type="button"
-            className={ui.buttonGhost}
-            disabled={days.length >= MAX_DAYS}
-            onClick={() =>
-              setDays(
-                (cur) =>
-                  cur && [...cur, { date: "", segment_ids: [], activity: "" }],
-              )
-            }
-          >
-            Add a day
-          </button>
-
-          <fieldset className={styles.radios} style={{ marginTop: "1.2rem" }}>
-            <legend>Your vehicle</legend>
-            {(["2wd", "4x4"] as Vehicle[]).map((v) => (
-              <label key={v}>
-                <input
-                  type="radio"
-                  name="vehicle"
-                  value={v}
-                  checked={vehicle === v}
-                  onChange={() => {
-                    setVehicle(v);
-                    setVehicleKnown(true);
-                  }}
+                <textarea
+                  id="itinerary"
+                  value={text}
+                  maxLength={4000}
+                  placeholder={SAMPLE}
+                  onChange={(e) => setText(e.target.value)}
+                  className={`${field} h-40 resize-y py-3 leading-relaxed`}
                 />
-                {v === "2wd" ? "2WD car" : "4x4"}
-              </label>
-            ))}
-          </fieldset>
-          {!vehicleKnown && (
-            <p className={ui.hint}>
-              Your text did not say what you drive. 2WD is assumed.
-            </p>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                  <Button variant="ghost" onClick={() => setText(SAMPLE)}>
+                    <ClipboardPaste size={15} aria-hidden="true" />
+                    Use example itinerary
+                  </Button>
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono text-[12px] text-muted tabular">
+                      {text.length} / 4000
+                    </span>
+                    <Button
+                      onClick={() => void parse()}
+                      disabled={parsing || !text.trim()}
+                    >
+                      {parsing ? (
+                        <LoaderCircle
+                          size={15}
+                          className="motion-safe:animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Radar size={15} aria-hidden="true" />
+                      )}
+                      {parsing ? "Reading your plan…" : "Read itinerary"}
+                    </Button>
+                  </div>
+                </div>
+                {parseError && (
+                  <div className="mt-4">
+                    <ErrorNote>{parseError}</ErrorNote>
+                  </div>
+                )}
+              </Card>
+              {parsing && (
+                <div className="mt-4 space-y-3" aria-hidden="true">
+                  {[0, 1, 2].map((i) => (
+                    <Skeleton key={i} className="h-16 w-full" />
+                  ))}
+                </div>
+              )}
+              <p className="mt-5 text-[13px] text-muted">
+                Nothing is saved until the last step. Our model only proposes
+                days: you check every one.
+              </p>
+            </motion.div>
           )}
 
-          <div className={styles.two}>
-            <div className={ui.field}>
-              <label htmlFor="chat">Telegram chat id</label>
-              <input
-                id="chat"
-                className={ui.input}
-                value={chatId}
-                inputMode="numeric"
-                onChange={(e) => setChatId(e.target.value)}
-              />
-              <span className={ui.hint}>Where alerts are sent. Optional.</span>
-            </div>
-            <div className={ui.field}>
-              <label htmlFor="hotel">Hotel email</label>
-              <input
-                id="hotel"
-                type="email"
-                className={ui.input}
-                value={hotel}
-                onChange={(e) => setHotel(e.target.value)}
-              />
-              <span className={ui.hint}>
-                Requests are only sent after you approve them.
-              </span>
-            </div>
-          </div>
+          {step === 1 && (
+            <motion.div
+              key="review"
+              {...slide}
+              className="grid gap-5 lg:grid-cols-[1fr_320px]"
+            >
+              <div className="space-y-3">
+                {days.map((day, i) => (
+                  <Card key={i} className="p-4">
+                    <div className="grid gap-3 sm:grid-cols-[170px_1fr_auto] sm:items-end">
+                      <div>
+                        <label className={label} htmlFor={`date-${i}`}>
+                          Day {i + 1}
+                        </label>
+                        <input
+                          id={`date-${i}`}
+                          type="date"
+                          value={day.date}
+                          onChange={(e) => update(i, { date: e.target.value })}
+                          className={`${field} font-mono tabular`}
+                        />
+                      </div>
+                      <div>
+                        <label className={label} htmlFor={`act-${i}`}>
+                          Activity
+                        </label>
+                        <input
+                          id={`act-${i}`}
+                          value={day.activity}
+                          maxLength={300}
+                          onChange={(e) =>
+                            update(i, { activity: e.target.value })
+                          }
+                          className={field}
+                        />
+                      </div>
+                      <Button
+                        variant="ghost"
+                        className="!px-2.5"
+                        onClick={() =>
+                          setDays((cur) => cur.filter((_, j) => j !== i))
+                        }
+                        aria-label={`Remove day ${i + 1}`}
+                      >
+                        <Trash2 size={16} aria-hidden="true" />
+                      </Button>
+                    </div>
+                    <fieldset className="mt-3">
+                      <legend className="mb-2 text-[12px] font-medium text-muted">
+                        Roads driven this day
+                      </legend>
+                      <div className="flex flex-wrap gap-1.5">
+                        {SEGMENTS.map((seg) => {
+                          const on = day.segment_ids.includes(seg.id);
+                          return (
+                            <button
+                              type="button"
+                              key={seg.id}
+                              aria-pressed={on}
+                              onClick={() =>
+                                update(i, {
+                                  segment_ids: toggleSegment(
+                                    day.segment_ids,
+                                    seg.id,
+                                  ),
+                                })
+                              }
+                              className={`inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] ring-1 ring-inset transition-colors ${
+                                on
+                                  ? "bg-glacier/12 font-medium text-glacier ring-glacier/45"
+                                  : "text-muted ring-line-strong hover:text-snow hover:ring-glacier/30"
+                              }`}
+                            >
+                              {on && (
+                                <Check
+                                  size={12}
+                                  strokeWidth={3}
+                                  aria-hidden="true"
+                                />
+                              )}
+                              {seg.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  </Card>
+                ))}
+                <Button
+                  variant="secondary"
+                  disabled={days.length >= MAX_DAYS}
+                  onClick={() =>
+                    setDays((cur) => [
+                      ...cur,
+                      { date: "", segment_ids: [], activity: "" },
+                    ])
+                  }
+                >
+                  <Plus size={15} aria-hidden="true" />
+                  Add a day
+                </Button>
+              </div>
 
-          {problem && (
-            <p className={ui.error} role="alert">
-              {problem}
-            </p>
+              <div className="lg:sticky lg:top-6 lg:self-start">
+                <Card className="space-y-4 p-5">
+                  <div>
+                    <label className={label} htmlFor="label">
+                      Trip name
+                    </label>
+                    <input
+                      id="label"
+                      value={tripLabel}
+                      maxLength={120}
+                      onChange={(e) => setTripLabel(e.target.value)}
+                      className={field}
+                    />
+                  </div>
+                  <fieldset>
+                    <legend className={label}>Vehicle</legend>
+                    <div className="grid grid-cols-2 rounded-control border border-line-strong bg-night/70 p-1">
+                      {(["2wd", "4x4"] as Vehicle[]).map((v) => (
+                        <label
+                          key={v}
+                          className={`flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] text-[13px] font-medium transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-glacier ${
+                            vehicle === v
+                              ? "bg-raised text-snow shadow-card ring-1 ring-line-strong"
+                              : "text-muted hover:text-snow"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="vehicle"
+                            value={v}
+                            checked={vehicle === v}
+                            onChange={() => {
+                              setVehicle(v);
+                              setVehicleKnown(true);
+                            }}
+                            className="sr-only"
+                          />
+                          <Car size={14} aria-hidden="true" />
+                          {v === "2wd" ? "2WD" : "4x4"}
+                        </label>
+                      ))}
+                    </div>
+                    {!vehicleKnown && (
+                      <p className="mt-1.5 text-[12px] text-muted">
+                        Your text didn't say. 2WD assumed.
+                      </p>
+                    )}
+                  </fieldset>
+                  <div>
+                    <label className={label} htmlFor="chat">
+                      Telegram chat id
+                    </label>
+                    <input
+                      id="chat"
+                      value={chatId}
+                      inputMode="numeric"
+                      placeholder="Optional"
+                      onChange={(e) => setChatId(e.target.value)}
+                      className={`${field} font-mono`}
+                    />
+                  </div>
+                  <div>
+                    <label className={label} htmlFor="hotel">
+                      Hotel email
+                    </label>
+                    <input
+                      id="hotel"
+                      type="email"
+                      value={hotel}
+                      placeholder="Optional"
+                      onChange={(e) => setHotel(e.target.value)}
+                      className={field}
+                    />
+                    <p className="mt-1.5 text-[12px] text-muted">
+                      Only used after you approve a request.
+                    </p>
+                  </div>
+                  {problem && <ErrorNote>{problem}</ErrorNote>}
+                  <div className="flex gap-2 pt-1">
+                    <Button
+                      variant="secondary"
+                      onClick={() => setStep(0)}
+                      aria-label="Back to paste"
+                    >
+                      <ArrowLeft size={15} aria-hidden="true" />
+                    </Button>
+                    <Button
+                      className="flex-1"
+                      disabled={!!problem}
+                      onClick={() => setStep(2)}
+                    >
+                      Continue
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </Button>
+                  </div>
+                </Card>
+              </div>
+            </motion.div>
           )}
-          {createError && (
-            <p className={ui.error} role="alert">
-              {createError}
-            </p>
+
+          {step === 2 && (
+            <motion.div key="watch" {...slide}>
+              <Card className="mx-auto max-w-[620px] p-7">
+                {createdId ? (
+                  <Armed
+                    days={days.length}
+                    segments={segmentCount}
+                    chat={!!chatId.trim()}
+                    onOpen={() => navigate(`/trip/${createdId}`)}
+                  />
+                ) : (
+                  <>
+                    <p className="font-display text-[28px] leading-tight">
+                      {tripLabel || "My winter trip"}
+                    </p>
+                    <p className="mt-1 font-mono text-[13px] text-muted tabular">
+                      {sorted.length > 0 &&
+                        `${fmtDay(sorted[0].date)} → ${fmtDay(sorted[sorted.length - 1].date)}`}{" "}
+                      · {vehicle === "4x4" ? "4x4" : "2WD car"}
+                    </p>
+                    <ul className="mt-6 divide-y divide-line border-y border-line">
+                      {[
+                        [
+                          Radar,
+                          `Watches ${plural(segmentCount, "road segment")} every 30 minutes`,
+                        ],
+                        [
+                          Bell,
+                          chatId.trim()
+                            ? "Telegram alerts with a Plan B"
+                            : "Alerts on your dashboard (no Telegram chat set)",
+                        ],
+                        [
+                          Mail,
+                          hotel.trim()
+                            ? "Hotel requests wait for your tap before sending"
+                            : "No hotel email: requests go to the demo inbox",
+                        ],
+                      ].map(([Icon, text]) => {
+                        const I = Icon as typeof Radar;
+                        return (
+                          <li
+                            key={text as string}
+                            className="flex items-center gap-3 py-3 text-[14px] text-snow/90"
+                          >
+                            <I
+                              size={16}
+                              className="text-glacier"
+                              aria-hidden="true"
+                            />
+                            {text as string}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {createError && (
+                      <div className="mt-4">
+                        <ErrorNote>{createError}</ErrorNote>
+                      </div>
+                    )}
+                    <div className="mt-6 flex items-center justify-between gap-3">
+                      <Button variant="ghost" onClick={() => setStep(1)}>
+                        <ArrowLeft size={15} aria-hidden="true" />
+                        Back
+                      </Button>
+                      <Button
+                        size="lg"
+                        onClick={() => void start()}
+                        disabled={creating}
+                      >
+                        {creating ? (
+                          <LoaderCircle
+                            size={16}
+                            className="motion-safe:animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ShieldCheck size={16} aria-hidden="true" />
+                        )}
+                        {creating ? "Arming the agent…" : "Start watching"}
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </Card>
+            </motion.div>
           )}
-          <button
-            className={ui.button}
-            type="submit"
-            disabled={creating || !!problem}
-          >
-            {creating ? "Creating…" : "Create trip"}
-          </button>
-        </form>
-      )}
-    </div>
+        </AnimatePresence>
+      </div>
+    </>
   );
 }
