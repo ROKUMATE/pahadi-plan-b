@@ -35,6 +35,16 @@ def setting(stack: Stack, context_key: str, env_key: str) -> str:
     return str(stack.node.try_get_context(context_key) or os.environ.get(env_key, "")).strip()
 
 
+LOCAL_ORIGIN = "http://localhost:5173"  # the Vite dev server
+
+
+def cors_origins(web_origin: str) -> list[str]:
+    """``-c webOrigin=https://main.xxx.amplifyapp.com`` (comma-separated for several) allows that
+    site and the local dev server; unset allows any origin (the API is unauthenticated anyway)."""
+    origins = [o.strip().rstrip("/") for o in web_origin.split(",") if o.strip()]
+    return [*origins, LOCAL_ORIGIN] if origins else ["*"]
+
+
 class ApiStack(Stack):
     def __init__(
         self,
@@ -114,7 +124,7 @@ class ApiStack(Stack):
             "HttpApi",
             description="Pahadi Plan B API",
             cors_preflight=apigwv2.CorsPreflightOptions(
-                allow_origins=["*"],
+                allow_origins=cors_origins(setting(self, "webOrigin", "WEB_ORIGIN")),
                 allow_methods=[
                     apigwv2.CorsHttpMethod.GET,
                     apigwv2.CorsHttpMethod.POST,

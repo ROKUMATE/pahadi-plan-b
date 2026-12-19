@@ -216,3 +216,15 @@ def test_api(templates):
     )
     api.has_output("ApiUrl", {})
     api.has_output("WebhookUrl", {})
+
+
+def test_api_cors_is_tightened_to_the_web_origin(monkeypatch, tmp_path):
+    api = synth(monkeypatch, tmp_path, webOrigin="https://main.abc123.amplifyapp.com/")["api"]
+    api.has_resource_properties(
+        "AWS::ApiGatewayV2::Api",
+        {
+            "CorsConfiguration": Match.object_like(
+                {"AllowOrigins": ["https://main.abc123.amplifyapp.com", "http://localhost:5173"]}
+            )
+        },
+    )
