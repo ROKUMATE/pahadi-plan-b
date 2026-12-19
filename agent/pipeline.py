@@ -13,6 +13,7 @@ nothing here is specific to one model family.
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from collections.abc import Callable
@@ -346,32 +347,71 @@ def to_road_signals(
     return kept, dropped
 
 
-def plan_context(trip: Trip, days: list[TripDay], decision: Decision, now: datetime) -> dict:
-    """What the PLAN step sees: the remaining days with bands, the vehicle and the reasons."""
+STATUS_WORDS = {
+    "closed": "closed",
+    "restricted_4x4": "open only to 4x4 vehicles",
+    "one_way": "one-way traffic",
+    "open": "open",
+    "unknown": "hazard warning, road status unknown",
+}
+MAX_PLAN_EVIDENCE = 8
+
+
+def _plain_reason(text: str) -> str:
+    """'ATN-SIS: restricted_4x4 (police, 1.2h old, conf 0.9)' -> segment name + plain words."""
+    seg, _, rest = text.partition(": ")
+    for code in ("restricted_4x4", "one_way", "unknown"):
+        rest = re.sub(rf"\b{code}\b", STATUS_WORDS[code], rest)
+    rest = rest.replace("conf ", "confidence ")
+    return f"{SEGMENT_BY_ID[seg]['name'] if seg in SEGMENT_BY_ID else seg}: {rest}"
+
+
+def plan_context(
+    trip: Trip,
+    days: list[TripDay],
+    decision: Decision,
+    now: datetime,
+    signals: list[RoadSignal] = (),
+) -> dict:
+    """What the PLAN step sees: the remaining days with bands and a safe stop, the vehicle, the
+    reasons behind the bands and the newest reports on affected segments, all in plain words."""
     today = now.astimezone(IST).date()
+    bad = {s for s, band in decision.bands.items() if band != "green"}
+    evidence = [
+        f"{' / '.join(SEGMENT_BY_ID[x]['name'] for x in sig.segment_ids)}: "
+        f"{STATUS_WORDS[sig.status]}. {sig.evidence} ({sig.source}, "
+        f"{(now - sig.reported_at).total_seconds() / 3600:.1f} h ago, "
+        f"confidence {sig.confidence:g})"
+        for sig in sorted(signals, key=lambda x: x.reported_at, reverse=True)
+        if bad & set(sig.segment_ids)
+    ][:MAX_PLAN_EVIDENCE]
     return {
         "now": now.astimezone(IST).isoformat(timespec="minutes"),
         "trip": {"label": trip.label, "vehicle": trip.vehicle},
-        "remaining_days": [
-            {
-                "date": d.date.isoformat(),
-                "day": d.date.strftime("%a %d %b"),
-                "activity": d.activity,
-                "segments": [
-                    {
-                        "id": s,
-                        "name": SEGMENT_BY_ID[s]["name"],
-                        "band": decision.bands.get(s, "green"),
-                        "risk": decision.segment_risks.get(s, 0.0),
-                    }
-                    for s in d.segment_ids
-                ],
-            }
-            for d in days
-            if d.date >= today
-        ],
-        "reasons": decision.why,
+        "remaining_days": [_day_context(d, decision) for d in days if d.date >= today],
+        "why_bands": [_plain_reason(w) for w in decision.why],
+        "reports": evidence,
     }
+
+
+def _day_context(day: TripDay, decision: Decision) -> dict:
+    bad = [s for s in day.segment_ids if decision.bands.get(s, "green") != "green"]
+    context = {
+        "date": day.date.isoformat(),
+        "day": day.date.strftime("%a %d %b"),
+        "activity": day.activity,
+        "segments": [
+            {
+                "name": SEGMENT_BY_ID[s]["name"],
+                "band": decision.bands.get(s, "green"),
+                "risk": decision.segment_risks.get(s, 0.0),
+            }
+            for s in day.segment_ids
+        ],
+    }
+    if bad:
+        context["safe_stop"] = SAFE_STOP[bad[0]]
+    return context
 
 
 def check_plan(plan: AlertPlan) -> list[str]:
@@ -434,9 +474,10 @@ def make_plan(
     decision: Decision,
     now: datetime,
     report: RunReport,
+    signals: list[RoadSignal] = (),
 ) -> tuple[AlertPlan, PlanSource]:
     """PLAN with a guard: validate, retry once with the problems, then fall back to a template."""
-    context = plan_context(trip, days, decision, now)
+    context = plan_context(trip, days, decision, now, signals)
     feedback: str | None = None
     for source in ("model", "model_retry"):
         try:
@@ -525,10 +566,11 @@ def run(
         report.signals_saved = store.put_signals(signals)
     days = store.get_trip_days(trip.trip_id)
     upcoming = upcoming_segments(trip, days, now)
+    recent = store.signals_for_segments(upcoming, now - SIGNAL_LOOKBACK)
     decision = assess_trip(
         trip,
         days,
-        store.signals_for_segments(upcoming, now - SIGNAL_LOOKBACK),
+        recent,
         list(store.latest_weather(upcoming).values()),
         now,
         previous=store.latest_decision(trip.trip_id),
@@ -539,7 +581,7 @@ def run(
     needs_alert = decision.changed and any(b != "green" for b in decision.bands.values())
     if needs_alert:
         t = time.perf_counter()
-        alert_plan, report.plan_source = make_plan(plan, trip, days, decision, now, report)
+        alert_plan, report.plan_source = make_plan(plan, trip, days, decision, now, report, recent)
         decision = decision.model_copy(
             update={"alert_text": alert_plan.alert_text, "plan_b": alert_plan.plan_b}
         )

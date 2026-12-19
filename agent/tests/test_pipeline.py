@@ -345,3 +345,33 @@ def test_usage_and_cost_are_reported(store):
 def test_approx_cost_unknown_model():
     assert p.approx_cost("us.anthropic.something", 10, 10) is None
     assert p.approx_cost("global.amazon.nova-2-lite-v1:0", 1_000_000, 0) == 0.33
+
+
+def test_plan_context_is_plain_words_with_safe_stops(store):
+    trip, days = store.get_trip(TRIP_ID), store.get_trip_days(TRIP_ID)
+    decision = p.assess_trip(trip, days, [], [], NOW).model_copy(
+        update={
+            "bands": {**dict.fromkeys(p.SEGMENT_BY_ID, "green"), "SOL-ATS": "amber"},
+            "why": ["SOL-ATS: restricted_4x4 (police, 1.0h old, conf 0.7)"],
+        }
+    )
+    on_bad = p.to_road_signals(
+        item("x", minutes_ago=60),
+        p.ExtractionResult(
+            is_road_status_report=True, reason="r", signals=[sig(["SOL-ATS"], "restricted_4x4")]
+        ),
+        NOW,
+    )[0]
+    on_green = p.to_road_signals(item("y"), CLOSURE_RESULT, NOW)[0]  # ATN-SIS is green here
+    ctx = p.plan_context(trip, days, decision, NOW, on_bad + on_green)
+    sunday = next(d for d in ctx["remaining_days"] if d["day"] == "Sun 20 Dec")
+    assert sunday["safe_stop"] == "Solang"
+    assert all("safe_stop" not in d for d in ctx["remaining_days"] if d is not sunday)
+    assert ctx["why_bands"] == [
+        "Solang → Atal Tunnel (S): open only to 4x4 vehicles (police, 1.0h old, confidence 0.7)"
+    ]
+    (report,) = ctx["reports"]
+    assert report.startswith("Solang → Atal Tunnel (S): open only to 4x4 vehicles. Police closed")
+    assert "1.0 h ago" in report
+    text = str(ctx)
+    assert "restricted_4x4" not in text and "SOL-ATS" not in text
