@@ -54,11 +54,13 @@ Flow:
 - Stack outputs: `aws cloudformation describe-stacks --stack-name PpbApi --region us-east-1
 --query 'Stacks[0].Outputs'` (also `PpbCore`, `PpbAgent`, `PpbCollector`). Logs: collector
   `PpbCollector-Logs…`, API `PpbApi-Logs…`, agent `/aws/bedrock-agentcore/runtimes/ppb_agent-…-DEFAULT`.
-- **Pause the 30-minute tick** (it spends Bedrock tokens):
-  `cd infra && npx -y aws-cdk@2 deploy PpbCollector --exclusively -c scheduleEnabled=false`
-  (re-enable with `=true`).
-- **Re-demo**: run `python scripts/seed_demo_trip.py` first (day 1 = today IST), then
-  `curl -X POST $API/replay -H 'content-type: application/json' -d '{"trip_id":"fam-manali-dec26"}'`.
+- **Pause the 30-minute tick** (it spends Bedrock tokens): `scripts/scheduler.sh off` (`on`,
+  `status`); it wraps `deploy PpbCollector -c scheduleEnabled=...`. Leave it ON for the video
+  (the dashboard countdown comes from it).
+- **Re-demo**: `python scripts/demo_reset.py` (deletes the trip's decisions, runs, drafts and the
+  last 24 h of signals on its segments, re-seeds with day 1 = today IST, prints the dashboard URL),
+  then `curl -X POST $API/replay -H 'content-type: application/json' -d '{"trip_id":"fam-manali-dec26"}'`.
+  Each replay sends a real Telegram alert.
 - SES is in sandbox: `SENDER_EMAIL` and `DEMO_HOTEL_EMAIL` are verified identities and are baked
   into the API Lambda env at deploy (`-c senderEmail=… -c hotelEmail=…`, or the env vars).
 
@@ -95,6 +97,9 @@ Flow:
 - `shared/keys.py` `run_sk()` (`RUN#<iso>`, ttl 7 days), `shared/schemas.py` `RunRecord` and
   `Store.put_run` / `list_runs`: one compact record per agent run for the dashboard timeline
   (owner-approved). `GET /trips/{id}/timeline` returns merged `entries` (see `docs/api.md`).
+- `RunRecord.plan_notes` (up to 4 lines, each at most 160 chars; owner-approved): why the model's
+  Plan B was rejected, shown in the dashboard's "why". `PpbAgent` and `PpbApi` must be deployed
+  together after a schema change (`extra="forbid"`).
 - `RunReport` (`agent/pipeline.py`) is still the runtime's return value; `RunRecord` is its stored form.
 
 ## 6. Dev commands
@@ -149,15 +154,29 @@ redirects). Basemap is Esri Dark Gray Canvas (CARTO now needs an API key). The c
 baked in by `deploy_web.sh` from the collector schedule. Screenshots in `docs/screenshots/`
 (01–08) come from `scripts/screenshots.py`.
 
-Next (see `prmpts.md`):
+Done (docs, branch `a/docs`, not pushed):
 
-- **P6**: demo reset (a replay on unchanged state sends no alert; today that means deleting the
-  trip's `DECISION#`/`RUN#`/`DRAFT#` items and re-seeding, plus a baseline "quiet" state for the
-  video), `docs/architecture.md`, `docs/writeup.md`, shot list.
-- **P7**: final check before submission.
+- Plan B: the planner gets the allowed places, the affected days and two examples; the template
+  names the day, the safe stop, the next check time and a conditional line; the rejection reason
+  is a `RunRecord.plan_notes` line. Three live replays after deploy: 3 of 3 used the model plan.
+- `scripts/demo_reset.py`, `scripts/scheduler.sh`, `scripts/browser_check.py`.
+- The cloud browser tool had never worked: Playwright's node driver needs `libatomic1`, missing in
+  `python:3.12-slim`. Fixed in `agent/Dockerfile`; `USE_BROWSER` stays `true`. Proof: a run with
+  one real news item (no summary) opened a browser session and took 26 s (9.7 s before the fix).
+  No session recording is configured, so there is no replay in the console.
+- `docs/architecture.md` (+ `architecture.png`, rendered with `@mermaid-js/mermaid-cli`),
+  `docs/writeup.md` (under 500 words), `docs/video-shotlist.md`, README rewritten, MIT `LICENSE`.
+  `prmpts.md` is untracked and gitignored (kept locally).
+
+Next (see `prmpts.md`, local file):
+
+- Record the video from `docs/video-shotlist.md`, then add its link to the README.
+- Re-shoot `docs/screenshots/` with `scripts/screenshots.py` if you want them to show the newer
+  Plan B wording (the current ones show the older template text).
+- **P7**: final check before submission (feature freeze 6 pm IST Sun 20 Dec).
 
 Known gaps: no auth on `/replay` and the webhook (only throttling); SES sandbox with a personal
-sender; the `read_article` browser tool is enabled in the runtime (`USE_BROWSER=true`) but not yet
-exercised in the cloud; `docs/architecture.md` and `docs/writeup.md` are skeletons. The cloud Plan B often falls back to the
-template now (the model names a blocked place twice); the parser is Nova 2 Lite on a prompt only, so
-the user confirms its days on `/new`.
+sender; the guardrail "why" line only appears when the model's Plan B was rejected (the live replays on
+19 Dec all passed first time, so use the mock dashboard to show it); the parser is Nova 2 Lite on a
+prompt only, so the user confirms its days on `/new`; AgentCore console URLs in the shot list are
+unverified.
