@@ -1,20 +1,21 @@
-"""IMD warnings adapter (Meteorological Centre Shimla district warnings / nowcasts).
-Stubs only (owner: @B).
+"""IMD CAP alert RSS adapter (via the public cap-sources mirror used by alert hubs).
 
-Source: IMD's public warning pages/feeds for Himachal Pradesh (confirm format: RSS, JSON or
-HTML). Emit one FeedItem per district warning that touches the corridor.
+Standard RSS 2.0: <item><title/><link (CAP XML)/><description/><pubDate/></item>. Filtering is
+the same as SACHET: recent, and about our Himachal districts. Note: when the sample was captured
+(2026-12-19) this mirror had no items and a lastBuildDate of 2026-09-27.
 """
 
 from datetime import datetime
 
+from collector.feeds import alerts_from_rss, http_get
 from shared.schemas import FeedItem
 
-
-def fetch(*, since: datetime | None = None) -> list[FeedItem]:
-    """Fetch current IMD warnings for Himachal Pradesh and return FeedItems."""
-    raise NotImplementedError
+URL = "https://cap-sources.s3.amazonaws.com/in-imd-en/rss.xml"
 
 
-def parse(raw: bytes, *, fetched_at: datetime) -> list[FeedItem]:
-    """Parse an IMD warnings document into FeedItems."""
-    raise NotImplementedError
+def fetch() -> str:
+    return http_get(URL)
+
+
+def parse(raw: str, now: datetime) -> list[FeedItem]:
+    return alerts_from_rss(raw, now, "imd")

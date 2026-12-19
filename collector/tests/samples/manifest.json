@@ -1,0 +1,29 @@
+{
+  "captured_at": "2026-12-19T09:58:00+00:00",
+  "files": {
+    "openmeteo.json": {
+      "source": "live",
+      "bytes": 23423
+    },
+    "sachet.xml": {
+      "source": "live",
+      "bytes": 42814
+    },
+    "imd.xml": {
+      "source": "live",
+      "bytes": 1140
+    },
+    "news-atal-tunnel-snow.xml": {
+      "source": "live",
+      "bytes": 218261
+    },
+    "news-manali-road-closed-snow.xml": {
+      "source": "live",
+      "bytes": 194022
+    },
+    "news-lahaul-spiti-road-snowfall.xml": {
+      "source": "live",
+      "bytes": 174664
+    }
+  }
+}

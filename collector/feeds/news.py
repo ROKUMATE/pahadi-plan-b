@@ -1,22 +1,50 @@
-"""News RSS adapter. Stubs only (owner: @B).
+"""Google News RSS search adapter. Stores title, link and published time only: never
+article text (summary is always None)."""
 
-Source: news search RSS for queries like "Atal Tunnel", "Manali snow", "Lahaul road" plus
-Himachal outlets' RSS. Store only title, link, published time and the feed's own short
-summary; never scrape or store full article text.
-"""
-
+import re
 from datetime import datetime
 
-from shared.schemas import FeedItem
+from collector.feeds import entry_published, http_get, is_recent, plain_text, rss_entries
+from shared.corridor import match_segments
+from shared.schemas import FeedItem, feed_item_id
 
-QUERIES: list[str] = []  # TODO(@B): search terms, built from shared.corridor aliases
+URL = "https://news.google.com/rss/search"
+QUERIES: list[str] = [
+    "Atal Tunnel snow",
+    "Manali road closed snow",
+    "Lahaul Spiti road snowfall",
+]
 
 
-def fetch(*, since: datetime | None = None) -> list[FeedItem]:
-    """Fetch recent news items for the corridor and return FeedItems."""
-    raise NotImplementedError
+def slug(query: str) -> str:
+    """Stable file/key name for a query: "Atal Tunnel snow" → "atal-tunnel-snow"."""
+    return re.sub(r"[^a-z0-9]+", "-", query.lower()).strip("-")
 
 
-def parse(raw: bytes, *, fetched_at: datetime) -> list[FeedItem]:
-    """Parse one RSS/Atom document into FeedItems."""
-    raise NotImplementedError
+def fetch(query: str) -> str:
+    return http_get(URL, {"q": query, "hl": "en-IN", "gl": "IN", "ceid": "IN:en"})
+
+
+def parse(raw: str, now: datetime) -> list[FeedItem]:
+    """Recent entries whose TITLE names a corridor place."""
+    items = []
+    for entry in rss_entries(raw):
+        title, link = plain_text(entry.get("title")), entry.get("link")
+        published = entry_published(entry)
+        if not title or not link or published is None or not is_recent(published, now):
+            continue
+        segments = match_segments(title)
+        if not segments:
+            continue
+        items.append(
+            FeedItem(
+                item_id=feed_item_id(link, title, published),
+                feed="news",
+                title=title,
+                url=link,
+                published=published,
+                summary=None,
+                matched_segments=segments,
+            )
+        )
+    return items

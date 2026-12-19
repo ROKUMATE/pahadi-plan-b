@@ -1,4 +1,6 @@
 # Install once per clone:  pip install pre-commit && pre-commit install
+# Raw feed responses are test fixtures: keep them byte-for-byte as fetched.
+exclude: ^collector/tests/samples/
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
