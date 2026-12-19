@@ -24,7 +24,7 @@ Record at 1280×720, browser zoom 100%. Live site: https://main.d1prw1jj8bmdmo.a
 Beat 8 and the guardrail: the "why" list only mentions the guardrail when the model's Plan B was
 rejected. The three live replays on 19 Dec all passed on the first try, so a live take usually shows
 "plan by planning model". To show the guardrail working, run the web app in mock mode
-(`cd web && npm run dev`, no `VITE_API_BASE`), open the dashboard and expand "Why": the mock run
+(`cd web && npm run dev`, no `VITE_API_URL`), open the dashboard and expand "Why": the mock run
 reads "Model plan rejected: named Sissu, which is blocked." Cut it in after beat 8 with the line
 "When the model names a blocked place, the check rejects it and the reason is logged."
 

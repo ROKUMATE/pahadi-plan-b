@@ -54,7 +54,9 @@ Flow:
 - Stack outputs: `aws cloudformation describe-stacks --stack-name PpbApi --region us-east-1
 --query 'Stacks[0].Outputs'` (also `PpbCore`, `PpbAgent`, `PpbCollector`). Logs: collector
   `PpbCollector-Logs…`, API `PpbApi-Logs…`, agent `/aws/bedrock-agentcore/runtimes/ppb_agent-…-DEFAULT`.
-- **Pause the 30-minute tick** (it spends Bedrock tokens): `scripts/scheduler.sh off` (`on`,
+- **Stop/start everything** (tick + Telegram webhook): `scripts/service.sh stop|start|status`.
+  Full guide: `docs/runbook.md`.
+- **Pause only the 30-minute tick** (it spends Bedrock tokens): `scripts/scheduler.sh off` (`on`,
   `status`); it wraps `deploy PpbCollector -c scheduleEnabled=...`. Leave it ON for the video
   (the dashboard countdown comes from it).
 - **Re-demo**: `python scripts/demo_reset.py` (deletes the trip's decisions, runs, drafts and the

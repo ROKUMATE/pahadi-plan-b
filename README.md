@@ -143,6 +143,9 @@ python scripts/set_webhook.py         # Telegram webhook with the generated secr
 scripts/deploy_web.sh                 # builds and publishes the dashboard to Amplify
 ```
 
+Step-by-step deploy, use, stop and restart: [docs/runbook.md](docs/runbook.md). `scripts/service.sh
+stop|start|status` turns the whole service off and on.
+
 Demo helpers: `python scripts/demo_reset.py` puts the demo trip back to a clean slate with today's
 dates, `scripts/scheduler.sh on|off|status` toggles the 30-minute tick, and
 `python scripts/browser_check.py` runs one real news item through AgentCore Browser. Details:
