@@ -36,3 +36,4 @@ cdk.context.json
 
 # Personal prompt notes (kept locally, not in the repo)
 prmpts.md
+.venv
