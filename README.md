@@ -30,6 +30,16 @@ python -m collector.handler --local [--offline] [--reset]   # one collector tick
 cd infra && cdk synth             # needs the CDK CLI: npm i -g aws-cdk
 ```
 
+## AWS region and credentials
+
+Everything runs in one region, `shared.config.REGION` (env `PPB_REGION`, default `us-east-1`).
+Every boto3 client, Bedrock model, browser session and the CDK env pass it explicitly, so your
+profile's default region (e.g. `ap-south-1`) never redirects a call or a deploy.
+`shared/tests/test_region.py` guards this.
+
+Local runs use whatever profile you select (`export AWS_PROFILE=...`). Access-key profiles need
+nothing extra; only credentials from `aws login` need `pip install "botocore[crt]"` for Python.
+
 ## Imports and packaging
 
 The repo root is the import root, and every import is absolute from it:

@@ -18,12 +18,12 @@ from agent_stack import AgentStack  # noqa: E402
 from api_stack import ApiStack  # noqa: E402
 from collector_stack import CollectorStack  # noqa: E402
 from core_stack import CoreStack  # noqa: E402
+from shared import config  # noqa: E402
 
 app = cdk.App()
-env = cdk.Environment(
-    account=os.environ.get("CDK_DEFAULT_ACCOUNT"),
-    region=os.environ.get("CDK_DEFAULT_REGION", "us-east-1"),
-)
+# Region is pinned by shared.config (PPB_REGION, default us-east-1), never CDK_DEFAULT_REGION:
+# the CDK CLI fills that from the AWS profile, which may point at another region.
+env = cdk.Environment(account=os.environ.get("CDK_DEFAULT_ACCOUNT"), region=config.REGION)
 
 core = CoreStack(app, "PpbCore", env=env)
 agent = AgentStack(app, "PpbAgent", table=core.table, bucket=core.bucket, env=env)

@@ -20,7 +20,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, TypeAdapter
 
-from shared import keys
+from shared import config, keys
 from shared.corridor import IST
 from shared.schemas import Decision, Draft, RoadSignal, Trip, TripDay, WeatherSnapshot
 
@@ -245,9 +245,11 @@ class DynamoStore:
 
         import boto3
 
-        table = boto3.resource("dynamodb").Table(os.environ[keys.TABLE_NAME_ENV])
+        dynamodb = boto3.resource("dynamodb", region_name=config.REGION)
+        table = dynamodb.Table(os.environ[keys.TABLE_NAME_ENV])
         bucket = os.environ.get(keys.BUCKET_ENV)
-        return cls(table, boto3.client("s3") if bucket else None, bucket)
+        s3 = boto3.client("s3", region_name=config.REGION) if bucket else None
+        return cls(table, s3, bucket)
 
     def _get(self, pk: str, sk: str) -> dict[str, Any] | None:
         return self.table.get_item(Key={keys.PK_ATTR: pk, keys.SK_ATTR: sk}).get("Item")

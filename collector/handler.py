@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Protocol, TextIO
 
 from collector.feeds import imd, news, openmeteo, sachet
+from shared import config
 from shared.corridor import IST, SEGMENTS
 from shared.schemas import AgentPayload, FeedItem, TripDay, WeatherSnapshot
 from shared.store import LOCAL_DIR, DynamoStore, LocalStore, Store
@@ -122,21 +123,29 @@ class AgentCoreInvoker:
         self._arn, self._client, self._ssm = runtime_arn, client, ssm
 
     @property
-    def runtime_arn(self) -> str:
-        if self._arn is None:
-            if self._ssm is None:
-                import boto3
+    def ssm(self) -> Any:
+        if self._ssm is None:
+            import boto3
 
-                self._ssm = boto3.client("ssm")
-            self._arn = self._ssm.get_parameter(Name=AGENT_ARN_PARAM)["Parameter"]["Value"]
-        return self._arn
+            self._ssm = boto3.client("ssm", region_name=config.REGION)
+        return self._ssm
 
-    def __call__(self, payload: AgentPayload) -> None:
+    @property
+    def client(self) -> Any:
         if self._client is None:
             import boto3
 
-            self._client = boto3.client("bedrock-agentcore")
-        response = self._client.invoke_agent_runtime(
+            self._client = boto3.client("bedrock-agentcore", region_name=config.REGION)
+        return self._client
+
+    @property
+    def runtime_arn(self) -> str:
+        if self._arn is None:
+            self._arn = self.ssm.get_parameter(Name=AGENT_ARN_PARAM)["Parameter"]["Value"]
+        return self._arn
+
+    def __call__(self, payload: AgentPayload) -> None:
+        response = self.client.invoke_agent_runtime(
             agentRuntimeArn=self.runtime_arn,
             runtimeSessionId=f"ppb-{payload.trip_id[:180]}-{uuid.uuid4().hex}",
             contentType="application/json",
