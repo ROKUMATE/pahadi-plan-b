@@ -135,6 +135,38 @@ class Decision(_Contract):
         return self
 
 
+class RejectedItem(_Contract):
+    title: Annotated[str, Field(max_length=80)]
+    reason: Annotated[str, Field(max_length=80)]
+
+
+class TokenUsage(_Contract):
+    input: int = Field(default=0, ge=0)
+    output: int = Field(default=0, ge=0)
+
+
+class RunRecord(_Contract):
+    """A compact record of one agent run, shown on the dashboard timeline. ``at`` is the same
+    instant as the Decision that run stored, so the two can be paired."""
+
+    trip_id: str
+    at: AwareDatetime
+    trigger: Trigger
+    items_in: int = Field(ge=0)
+    items_kept: int = Field(ge=0)  # items that yielded at least one road signal
+    items_rejected: list[RejectedItem] = Field(default_factory=list, max_length=20)
+    articles_opened: int = Field(default=0, ge=0)  # pages read in the cloud browser
+    signals_saved: int = Field(default=0, ge=0)
+    bands: dict[SegmentId, Band] = Field(default_factory=dict)
+    changed: bool = False
+    alerted: bool = False
+    plan_source: Literal["model", "model_retry", "fallback"] | None = None
+    draft_id: str | None = None
+    models: list[str] = Field(default_factory=list)
+    tokens: TokenUsage = Field(default_factory=TokenUsage)
+    duration_ms: int = Field(default=0, ge=0)
+
+
 class Draft(_Contract):
     """An email the agent proposes (e.g. to the hotel); sent only after the user approves."""
 

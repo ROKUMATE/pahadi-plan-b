@@ -41,3 +41,13 @@ def test_ttl_in():
     assert keys.ttl_in(1) > int(datetime.now().timestamp())
     with pytest.raises(ValueError):
         keys.ttl_in(1, now=datetime(2026, 12, 26))
+
+
+def test_run_sk_is_utc_and_sorts_chronologically():
+    from datetime import UTC, datetime, timedelta, timezone
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    assert keys.run_sk(datetime(2026, 12, 19, 15, 30, tzinfo=ist)) == "RUN#2026-12-19T10:00:00Z"
+    assert keys.run_sk(datetime(2026, 12, 19, 9, tzinfo=UTC)) < keys.run_sk(
+        datetime(2026, 12, 19, 10, tzinfo=UTC)
+    )

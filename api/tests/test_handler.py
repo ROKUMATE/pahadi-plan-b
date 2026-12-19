@@ -9,7 +9,7 @@ import pytest
 from api import handler as h
 from api import ses
 from api.telegram import TelegramApi, TelegramError, updated_message, verify_webhook
-from shared.schemas import Decision, Draft, Trip, TripDay
+from shared.schemas import Decision, Draft, RunRecord, Trip, TripDay
 from shared.store import LocalStore
 
 SECRET = "s3cret-Token_value"
@@ -180,6 +180,39 @@ def test_timeline_newest_first_with_drafts(svc):
     assert {"bands", "why", "alert_text", "plan_b"} <= set(first)
     assert body["drafts"] == [json.loads(DRAFT.model_dump_json())]
     assert call(svc, "GET /trips/{trip_id}/timeline", path={"trip_id": "x"})[0] == 404
+
+
+def test_timeline_merges_runs_decisions_and_drafts_newest_first(svc):
+    for minute in (10, 40):
+        at = NOW.replace(minute=minute)
+        svc.store.put_decision(
+            Decision(
+                trip_id="fam-1",
+                at=at,
+                segment_risks={"ATN-SIS": 0.8},
+                bands={"ATN-SIS": "red"},
+                changed=True,
+                why=["ATN-SIS: closed"],
+            )
+        )
+        svc.store.put_run(
+            RunRecord(trip_id="fam-1", at=at, trigger="replay", items_in=4, items_kept=3)
+        )
+    status, body = call(svc, "GET /trips/{trip_id}/timeline", path={"trip_id": "fam-1"})
+    assert status == 200
+    # DRAFT was created at NOW (minute 0): older than both runs
+    assert [(e["kind"], e["at"][14:16]) for e in body["entries"]] == [
+        ("decision", "40"),
+        ("run", "40"),
+        ("decision", "10"),
+        ("run", "10"),
+        ("draft", "00"),
+    ]
+    run_entry = body["entries"][1]
+    assert run_entry["trigger"] == "replay" and run_entry["items_kept"] == 3
+    draft_entry = body["entries"][-1]
+    assert draft_entry["draft_id"] == DRAFT.draft_id and draft_entry["status"] == "PENDING"
+    assert len(body["decisions"]) == 2 and len(body["drafts"]) == 1  # legacy keys stay
 
 
 # --- replay ---------------------------------------------------------------------------------------

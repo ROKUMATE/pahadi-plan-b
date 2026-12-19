@@ -629,3 +629,68 @@ def test_template_never_names_a_blocked_place(store):
     plan = p.fallback_plan(trip, days, decision, NOW)
     assert p.check_plan(plan, decision.bands, p.safe_stops(days, decision, NOW)) == []
     assert "Wait in Manali" in plan.plan_b and "Solang" not in plan.plan_b
+
+
+# --- run records (what the dashboard timeline shows) ---------------------------------------------
+
+
+def test_a_run_stores_a_compact_record(store):
+    report = run(store, [item(CLOSURE), item("Best time to visit Manali")])
+    (rec,) = store.list_runs(TRIP_ID)
+    assert rec.at == report.decision_at == store.latest_decision(TRIP_ID).at
+    assert (rec.trigger, rec.items_in, rec.items_kept) == ("news", 2, 1)
+    assert [r.title for r in rec.items_rejected] == ["Best time to visit Manali"]
+    assert rec.items_rejected[0].reason == "travel guide"
+    assert rec.signals_saved == 1 and rec.alerted and rec.changed and rec.draft_id
+    assert rec.bands["ATN-SIS"] == "red" and rec.plan_source == "model"
+    assert rec.models == ["us.amazon.nova-2-lite-v1:0", "us.amazon.nova-pro-v1:0"]
+    assert rec.tokens.input == 4000 and rec.tokens.output == 400  # 2 extract calls + 1 plan
+    assert rec.duration_ms >= 0
+
+
+def test_record_cuts_titles_and_reasons_to_80_characters(store):
+    long_title = "A very long headline about the Manali travel season " * 4
+    results = {
+        long_title.strip()[:100]: p.ExtractionResult(
+            is_road_status_report=False, reason="not about the road right now " * 6
+        )
+    }
+    run(store, [item(long_title.strip()[:100])], extract=FakeExtract(results))
+    (rejected,) = store.list_runs(TRIP_ID)[0].items_rejected
+    assert len(rejected.title) <= 80 and len(rejected.reason) <= 80
+
+
+def test_second_run_adds_a_second_record_newest_first(store):
+    run(store, [item(CLOSURE)])
+    run(store, [item(CLOSURE)], now=NOW + timedelta(minutes=30))
+    runs = store.list_runs(TRIP_ID)
+    assert [r.alerted for r in runs] == [False, True] and runs[0].at > runs[1].at
+
+
+def test_unknown_trip_stores_no_record(store):
+    payload = AgentPayload(trip_id="nope", new_items=[])
+    p.run(payload, store, Recorder(), NOW, extract=FakeExtract(), plan=FakePlan())
+    assert store.list_runs("nope") == []
+
+
+def test_a_failing_record_store_never_fails_the_run(store, monkeypatch):
+    def boom(_):
+        raise RuntimeError("table throttled")
+
+    monkeypatch.setattr(store, "put_run", boom)
+    report = run(store, [item(CLOSURE)])
+    assert report.alerted and any("run record" in e for e in report.errors)
+
+
+def test_articles_opened_is_counted_from_tool_metrics():
+    class Tool:
+        call_count = 2
+
+    class Metrics:
+        tool_metrics = {"read_article": Tool()}
+
+    assert p._tool_calls(Metrics(), "read_article") == 2
+    assert p._tool_calls(object(), "read_article") == 0
+    report = p.RunReport(trip_id="t", trigger="news")
+    p._add_usage(report, p.Usage("m", 1, 1, 1, 0.1, articles_opened=2))
+    assert report.articles_opened == 2

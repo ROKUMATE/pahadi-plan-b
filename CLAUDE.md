@@ -31,7 +31,7 @@ Flow:
    (`style_problems`, `agent/places.py` off-corridor check), retried once with the problems listed,
    else replaced by a template that follows the same rules.
 3. It writes a `Decision` (and a `Draft` when the rule below fires) to DynamoDB, returns a
-   `RunReport` (logged, **not persisted**; there is no `RUN#` key), and sends the Telegram alert
+   `RunReport` (logged) and stores a compact `RunRecord` under `RUN#<iso>` (7-day ttl), and sends the Telegram alert
    with buttons: ✅ Got it (`ack:<trip>:<ts>`), 📨 Ask hotel (`approve:<draft_id>`), ❌ Ignore
    (`ignore:<draft_id|ts>`).
 4. Telegram → `POST /telegram/webhook` (header `X-Telegram-Bot-Api-Secret-Token` must match the
@@ -87,7 +87,10 @@ Flow:
   from a Telegram button). `shared/store.py` gained trips/drafts/decisions API methods and a
   conditional `set_draft_status`.
 - `shared/config.py`: secret names, agent ARN param, default model ids (stdlib only: infra imports it).
-- `RunReport` is a pydantic model in `agent/pipeline.py`, returned by the runtime. Not stored.
+- `shared/keys.py` `run_sk()` (`RUN#<iso>`, ttl 7 days), `shared/schemas.py` `RunRecord` and
+  `Store.put_run` / `list_runs`: one compact record per agent run for the dashboard timeline
+  (owner-approved). `GET /trips/{id}/timeline` returns merged `entries` (see `docs/api.md`).
+- `RunReport` (`agent/pipeline.py`) is still the runtime's return value; `RunRecord` is its stored form.
 
 ## 6. Dev commands
 

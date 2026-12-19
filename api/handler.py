@@ -13,7 +13,7 @@ import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from functools import partial
 from typing import Any
 
@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from api import ses
 from api.telegram import CallbackHandler, TelegramApi, handle_update, read_secret, verify_webhook
 from shared import config
-from shared.schemas import Draft, SegmentId, Trip, TripDay, Vehicle
+from shared.schemas import Decision, Draft, RunRecord, SegmentId, Trip, TripDay, Vehicle
 from shared.store import DynamoStore, Store
 
 logger = logging.getLogger(__name__)
@@ -176,15 +176,37 @@ def get_trip(event: dict, svc: Services) -> dict:
     )
 
 
+_KIND_RANK = {"run": 0, "decision": 1, "draft": 2}  # tie-break for entries sharing an instant
+
+
+def merge_timeline(runs: list[RunRecord], decisions: list[Decision], drafts: list[Draft]) -> list:
+    """Runs, decisions and drafts as flat dicts with ``kind`` and ``at``, newest first."""
+    entries = [{"kind": "run", **r.model_dump(mode="json")} for r in runs]
+    entries += [{"kind": "decision", **d.model_dump(mode="json")} for d in decisions]
+    entries += [
+        {"kind": "draft", "at": d.created_at.isoformat(), **d.model_dump(mode="json")}
+        for d in drafts
+    ]
+    stamp = {id(e): e["at"] for e in entries}
+    return sorted(
+        entries,
+        key=lambda e: (datetime.fromisoformat(stamp[id(e)]), _KIND_RANK[e["kind"]]),
+        reverse=True,
+    )
+
+
 def get_timeline(event: dict, svc: Services) -> dict:
     trip = _trip_or_404(svc.store, event["pathParameters"]["trip_id"])
     decisions = svc.store.list_decisions(trip.trip_id, TIMELINE_LIMIT)
+    drafts = svc.store.list_drafts(trip.trip_id)
+    runs = svc.store.list_runs(trip.trip_id, TIMELINE_LIMIT)
     return respond(
         200,
         {
             "trip_id": trip.trip_id,
+            "entries": merge_timeline(runs, decisions, drafts)[:TIMELINE_LIMIT],
             "decisions": [d.model_dump(mode="json") for d in decisions],
-            "drafts": [d.model_dump(mode="json") for d in svc.store.list_drafts(trip.trip_id)],
+            "drafts": [d.model_dump(mode="json") for d in drafts],
         },
     )
 

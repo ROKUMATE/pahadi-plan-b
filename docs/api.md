@@ -56,11 +56,20 @@ The web app reads it as `VITE_API_URL`.
 ```json
 {
   "trip_id": "...",
+  "entries": [{"kind": "run" | "decision" | "draft", "at": "...", ...}],
   "decisions": [Decision],
   "drafts": [Draft]
 }
 ```
 
+- `entries` is what the dashboard shows: runs, decisions and drafts merged, newest first, at most 50. Each entry is flat: its `kind`, an `at` timestamp (a draft's `at` is its `created_at`) and
+  the fields of that kind.
+- A `run` entry is a `RunRecord`: `trigger`, `items_in`, `items_kept`,
+  `items_rejected` (`[{title, reason}]`, each at most 80 characters), `articles_opened`,
+  `signals_saved`, `bands`, `changed`, `alerted`, `plan_source`, `draft_id`, `models`,
+  `tokens` (`{input, output}`) and `duration_ms`. Its `at` equals the `at` of the decision that
+  run stored. Runs are kept for 7 days.
+- `decisions` and `drafts` (the older shape) are still returned, with the same content.
 - `decisions` are newest first, at most 50.
 - Every agent run stores one, including unchanged runs. Each has `at`, `bands`, `segment_risks`,
   `changed`, `why`, `alert_text` and `plan_b`.

@@ -34,7 +34,9 @@ from shared.schemas import (
     Decision,
     Draft,
     FeedItem,
+    RejectedItem,
     RoadSignal,
+    RunRecord,
     SignalStatus,
     SourceType,
     Trip,
@@ -140,6 +142,7 @@ class RunReport(BaseModel):
     plan_b: str | None = None
     items: list[ItemOutcome] = Field(default_factory=list)
     usage: list[ModelUsage] = Field(default_factory=list)
+    articles_opened: int = 0
     timings_s: dict[str, float] = Field(default_factory=dict)
     errors: list[str] = Field(default_factory=list)
 
@@ -153,6 +156,7 @@ class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
     seconds: float = 0.0
+    articles_opened: int = 0  # read_article calls (cloud browser)
 
 
 def approx_cost(model_id: str, input_tokens: int, output_tokens: int) -> float | None:
@@ -173,6 +177,7 @@ def _add_usage(report: RunReport, usage: Usage) -> None:
     row.input_tokens += usage.input_tokens
     row.output_tokens += usage.output_tokens
     row.seconds = round(row.seconds + usage.seconds, 2)
+    report.articles_opened += usage.articles_opened
     row.approx_cost_usd = approx_cost(row.model_id, row.input_tokens, row.output_tokens)
 
 
@@ -216,8 +221,14 @@ def _structured_call(
         input_tokens=int(totals.get("inputTokens", 0)),
         output_tokens=int(totals.get("outputTokens", 0)),
         seconds=time.perf_counter() - started,
+        articles_opened=_tool_calls(result.metrics, "read_article"),
     )
     return result.structured_output, usage
+
+
+def _tool_calls(metrics: Any, name: str) -> int:
+    tool = (getattr(metrics, "tool_metrics", None) or {}).get(name)
+    return int(getattr(tool, "call_count", 0) or 0)
 
 
 def extract_prompt(item: FeedItem, now: datetime) -> str:
@@ -795,7 +806,42 @@ def run(
             logger.exception("notifier failed for %s", trip.trip_id)
             report.errors.append(f"notify: {exc}"[:300])
     report.timings_s["total"] = round(time.perf_counter() - started, 2)
+    try:  # the dashboard timeline reads this; it must never fail the run
+        store.put_run(run_record(report, now))
+    except Exception as exc:
+        logger.exception("could not store the run record for %s", trip.trip_id)
+        report.errors.append(f"run record: {exc}"[:300])
     return report
+
+
+def run_record(report: RunReport, at: datetime) -> RunRecord:
+    """The compact, stored version of a RunReport (titles and reasons cut to 80 characters)."""
+    rejected = [
+        RejectedItem(title=_one_line(o.title, 80), reason=_one_line(o.reason, 80))
+        for o in report.items
+        if o.is_report is False
+    ]
+    return RunRecord(
+        trip_id=report.trip_id,
+        at=at,
+        trigger=report.trigger,
+        items_in=report.items_in,
+        items_kept=report.items_kept,
+        items_rejected=rejected[:20],
+        articles_opened=report.articles_opened,
+        signals_saved=report.signals_saved,
+        bands=report.bands,
+        changed=report.changed,
+        alerted=report.alerted,
+        plan_source=report.plan_source,
+        draft_id=report.draft_id,
+        models=[u.model_id for u in report.usage],
+        tokens={
+            "input": sum(u.input_tokens for u in report.usage),
+            "output": sum(u.output_tokens for u in report.usage),
+        },
+        duration_ms=round(report.timings_s.get("total", 0.0) * 1000),
+    )
 
 
 def format_report(report: RunReport) -> str:

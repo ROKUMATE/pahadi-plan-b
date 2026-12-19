@@ -27,6 +27,7 @@ from shared.schemas import (
     Draft,
     DraftStatus,
     RoadSignal,
+    RunRecord,
     Trip,
     TripDay,
     WeatherSnapshot,
@@ -73,12 +74,14 @@ class Store(Protocol):
     def latest_decision(self, trip_id: str) -> Decision | None: ...
     def put_decision(self, decision: Decision) -> None: ...
     def put_draft(self, draft: Draft) -> None: ...
+    def put_run(self, run: RunRecord) -> None: ...
     def get_draft(self, trip_id: str, draft_id: str) -> Draft | None: ...
 
     # api
     def put_trip(self, trip: Trip, days: list[TripDay]) -> None: ...
     def list_decisions(self, trip_id: str, limit: int = 50) -> list[Decision]: ...
     def list_drafts(self, trip_id: str) -> list[Draft]: ...
+    def list_runs(self, trip_id: str, limit: int = 50) -> list[RunRecord]: ...
     def find_draft(self, draft_id: str) -> Draft | None: ...
     def set_draft_status(self, draft: Draft, status: DraftStatus, *, expect: DraftStatus) -> bool:
         """Atomically move ``draft`` from ``expect`` to ``status``; False if it wasn't."""
@@ -116,7 +119,16 @@ class LocalStore:
     """JSON-file store for local runs: <root>/state.json and <root>/raw/. Trips default to
     shared/fixtures/trip.json + trip_days.json."""
 
-    _SECTIONS = ("seen", "weather", "weather_triggers", "signals", "decisions", "drafts", "trips")
+    _SECTIONS = (
+        "seen",
+        "weather",
+        "weather_triggers",
+        "signals",
+        "decisions",
+        "drafts",
+        "trips",
+        "runs",
+    )
 
     def __init__(
         self,
@@ -242,6 +254,14 @@ class LocalStore:
         self.state["drafts"][f"{draft.trip_id}|{draft.draft_id}"] = draft.model_dump(mode="json")
         self._save()
 
+    def put_run(self, run: RunRecord) -> None:
+        cutoff = run.at - timedelta(days=keys.RUN_TTL_DAYS)  # what DynamoDB's TTL would expire
+        mine = self.state["runs"].setdefault(run.trip_id, {})
+        mine[run.at.isoformat()] = run.model_dump(mode="json")
+        for at in [a for a in mine if datetime.fromisoformat(a) < cutoff]:
+            del mine[at]
+        self._save()
+
     def get_draft(self, trip_id: str, draft_id: str) -> Draft | None:
         value = self.state["drafts"].get(f"{trip_id}|{draft_id}")
         return Draft.model_validate(value) if value else None
@@ -260,6 +280,11 @@ class LocalStore:
         stored = self.state["decisions"].get(trip_id, {}).values()
         decisions = sorted((Decision.model_validate(v) for v in stored), key=lambda d: d.at)
         return decisions[::-1][:limit]
+
+    def list_runs(self, trip_id: str, limit: int = 50) -> list[RunRecord]:
+        stored = self.state["runs"].get(trip_id, {}).values()
+        runs = sorted((RunRecord.model_validate(v) for v in stored), key=lambda r: r.at)
+        return runs[::-1][:limit]
 
     def list_drafts(self, trip_id: str) -> list[Draft]:
         drafts = [Draft.model_validate(v) for v in self.state["drafts"].values()]
@@ -487,6 +512,10 @@ class DynamoStore:
             }
         )
 
+    def put_run(self, run: RunRecord) -> None:
+        ttl = keys.ttl_in(keys.RUN_TTL_DAYS, now=run.at)
+        self._put(keys.trip_pk(run.trip_id), keys.run_sk(run.at), run, ttl)
+
     def get_draft(self, trip_id: str, draft_id: str) -> Draft | None:
         item = self._get(keys.trip_pk(trip_id), keys.draft_sk(draft_id))
         return Draft.model_validate(_strip_keys(item)) if item else None
@@ -518,6 +547,17 @@ class DynamoStore:
             Limit=limit,
         )
         return [Decision.model_validate(_strip_keys(i)) for i in page.get("Items", [])][:limit]
+
+    def list_runs(self, trip_id: str, limit: int = 50) -> list[RunRecord]:
+        from boto3.dynamodb.conditions import Key
+
+        page = self.table.query(  # newest first, one page of at most ``limit``
+            KeyConditionExpression=Key(keys.PK_ATTR).eq(keys.trip_pk(trip_id))
+            & Key(keys.SK_ATTR).begins_with("RUN#"),
+            ScanIndexForward=False,
+            Limit=limit,
+        )
+        return [RunRecord.model_validate(_strip_keys(i)) for i in page.get("Items", [])][:limit]
 
     def list_drafts(self, trip_id: str) -> list[Draft]:
         items = self._query_prefix(keys.trip_pk(trip_id), "DRAFT#")

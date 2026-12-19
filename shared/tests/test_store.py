@@ -7,7 +7,16 @@ from decimal import Decimal
 
 import pytest
 
-from shared.schemas import Decision, Draft, RoadSignal, Trip, TripDay, WeatherSnapshot
+from shared import keys
+from shared.schemas import (
+    Decision,
+    Draft,
+    RoadSignal,
+    RunRecord,
+    Trip,
+    TripDay,
+    WeatherSnapshot,
+)
 from shared.store import DynamoStore, LocalStore, shift_to_today, signal_hash
 
 NOW = datetime(2026, 12, 19, 10, 0, tzinfo=UTC)
@@ -175,6 +184,49 @@ def test_list_decisions_newest_first_with_limit(store):
     ]
     assert len(store.list_decisions("t1", limit=2)) == 2
     assert store.list_decisions("other") == []
+
+
+def run_record(minutes_ago: int) -> RunRecord:
+    return RunRecord(
+        trip_id="t1",
+        at=NOW - timedelta(minutes=minutes_ago),
+        trigger="replay",
+        items_in=4,
+        items_kept=3,
+        items_rejected=[{"title": "Best time to visit Manali", "reason": "travel guide"}],
+        articles_opened=1,
+        signals_saved=3,
+        bands={"ATN-SIS": "red"},
+        changed=True,
+        alerted=True,
+        models=["us.amazon.nova-2-lite-v1:0"],
+        tokens={"input": 1200, "output": 300},
+        duration_ms=23000,
+    )
+
+
+def test_list_runs_newest_first_with_limit(store):
+    for minutes in (30, 10, 20):
+        store.put_run(run_record(minutes))
+    runs = store.list_runs("t1")
+    assert [r.at for r in runs] == [NOW - timedelta(minutes=m) for m in (10, 20, 30)]
+    assert runs[0] == run_record(10)
+    assert len(store.list_runs("t1", limit=2)) == 2
+    assert store.list_runs("other") == []
+
+
+def test_run_record_limits():
+    with pytest.raises(ValueError):
+        RunRecord(
+            **{**run_record(0).model_dump(), "items_rejected": [{"title": "x" * 81, "reason": "r"}]}
+        )
+
+
+def test_dynamo_run_item_has_key_and_seven_day_ttl(table):
+    DynamoStore(table).put_run(run_record(0))
+    (item,) = table.items.values()
+    assert item["PK"] == "TRIP#t1" and item["SK"] == "RUN#2026-12-19T10:00:00Z"
+    assert item["ttl"] == keys.ttl_in(7, now=NOW)
 
 
 def test_list_and_find_drafts(store):

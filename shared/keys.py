@@ -8,6 +8,7 @@ Table: string attributes ``PK`` / ``SK``, TTL attribute ``ttl`` (epoch seconds).
     TRIP#<trip_id>   DAY#<yyyy-mm-dd>          TripDay
     TRIP#<trip_id>   DECISION#<iso>            Decision (latest = query desc, limit 1)
     TRIP#<trip_id>   DRAFT#<draft_id>          Draft
+    TRIP#<trip_id>   RUN#<iso>                 RunRecord (what one agent run did), ttl RUN_TTL_DAYS
     DRAFT#<draft_id> META                      {trip_id}, to find a Draft by id (Telegram buttons)
     TRIP#<trip_id>   WXTRIG#<seg_id>           last weather-triggered wake for that segment
     SEG#<seg_id>     SIG#<iso>#<item_hash>     RoadSignal (one copy per segment it names)
@@ -28,6 +29,7 @@ SK_ATTR = "SK"
 TTL_ATTR = "ttl"
 
 WX_TTL_DAYS = 3
+RUN_TTL_DAYS = 7
 
 
 def _iso(dt: datetime) -> str:
@@ -58,6 +60,10 @@ def sig_sk(reported_at: datetime, item_hash: str) -> str:
 
 def decision_sk(at: datetime) -> str:
     return f"DECISION#{_iso(at)}"
+
+
+def run_sk(at: datetime) -> str:
+    return f"RUN#{_iso(at)}"
 
 
 def draft_sk(draft_id: str) -> str:
