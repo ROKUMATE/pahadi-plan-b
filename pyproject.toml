@@ -1,0 +1,21 @@
+# Tooling config only. This repo is not an installable package: every folder imports from the
+# repo root (`from shared.schemas import Trip`), and pytest puts the repo root on sys.path.
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["cdk.out", "infra/cdk.out", "web"]
+# Repo root for shared/, agent/, ...; infra/ because CDK runs `python3 app.py` from there.
+src = [".", "infra"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["shared", "agent", "collector", "api", "replay"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["shared", "agent", "collector", "api"]
+# importlib mode: tests/ folders need no __init__.py and same-named test files don't clash.
+addopts = ["--import-mode=importlib", "-ra"]

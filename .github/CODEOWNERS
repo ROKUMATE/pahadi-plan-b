@@ -1,0 +1,13 @@
+# Replace @A, @B and @C with real GitHub handles (e.g. @your-username) before enabling
+# "Require review from Code Owners". The last matching line wins, so keep this order.
+/shared/ @A
+/agent/ @A
+/infra/ @B
+/infra/agent_stack.py @A
+/collector/ @B
+/replay/ @B
+/api/ @B
+/docs/api.md @B
+/web/ @C
+/docs/writeup.md @C
+/README.md @C
