@@ -35,6 +35,7 @@ WEATHER_TRIGGER_CM = 5.0  # snowfall in the next 12 h that wakes the agent on it
 WEATHER_LOOKAHEAD = timedelta(hours=48)  # only for trip days this close
 WEATHER_COOLDOWN = timedelta(hours=6)  # per (trip, segment)
 AGENT_ARN_PARAM = config.AGENT_ARN_PARAM
+INVOKE_READ_TIMEOUT_S = 170
 
 
 # --- Jobs and fetchers -------------------------------------------------------------------------
@@ -166,8 +167,19 @@ class AgentCoreInvoker:
     def client(self) -> Any:
         if self._client is None:
             import boto3
+            from botocore.config import Config
 
-            self._client = boto3.client("bedrock-agentcore", region_name=config.REGION)
+            # One agent run can take a minute or more: wait for it (the Lambda has 180 s) and
+            # never retry, since a retried invoke would run the agent and alert twice.
+            self._client = boto3.client(
+                "bedrock-agentcore",
+                region_name=config.REGION,
+                config=Config(
+                    read_timeout=INVOKE_READ_TIMEOUT_S,
+                    connect_timeout=10,
+                    retries={"total_max_attempts": 1},
+                ),
+            )
         return self._client
 
     @property
@@ -327,10 +339,27 @@ def _recently_triggered(store: Store, trip_id: str, seg: str, now: datetime) -> 
 # --- Entry points ------------------------------------------------------------------------------
 
 
+def run_replay(trip_id: str, now: datetime, store: Store, invoker: Invoker) -> dict[str, Any]:
+    """Send the scripted snow event (replay/items.json, re-dated to the last 20 minutes) to the
+    agent for one trip. Nothing is marked seen: a replay can run any number of times."""
+    from replay.replay import load_items, shift
+
+    if store.get_trip(trip_id) is None:
+        logger.error("replay: unknown trip %r", trip_id)
+        return {"mode": "replay", "trip_id": trip_id, "error": "unknown trip"}
+    payload = shift(load_items(), now, trip_id)
+    invoker(payload)
+    return {"mode": "replay", "trip_id": trip_id, "items": len(payload.new_items)}
+
+
 def handler(event: dict, context: object) -> dict[str, Any]:
-    """EventBridge-scheduled Lambda entrypoint."""
+    """Lambda entrypoint: EventBridge Scheduler ticks (any event), or
+    {"mode": "replay", "trip_id": ...} from the API's POST /replay."""
     logging.getLogger().setLevel(logging.INFO)
-    return run_tick(datetime.now(UTC), DynamoStore.from_env(), AgentCoreInvoker())
+    now, store, invoker = datetime.now(UTC), DynamoStore.from_env(), AgentCoreInvoker()
+    if isinstance(event, dict) and event.get("mode") == "replay":
+        return run_replay(str(event.get("trip_id", "")), now, store, invoker)
+    return run_tick(now, store, invoker)
 
 
 def format_summary(summary: dict[str, Any], mode: str) -> str:

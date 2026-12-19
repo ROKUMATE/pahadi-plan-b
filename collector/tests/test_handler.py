@@ -205,6 +205,52 @@ def test_cli_requires_local():
         h.main([])
 
 
+# --- Lambda handler: replay mode ----------------------------------------------------------------
+
+
+def test_handler_replay_mode_invokes_agent_with_shifted_items(tmp_path, monkeypatch):
+    store = make_store(tmp_path, date(2026, 12, 19))
+    invoker = Recorder()
+    monkeypatch.setattr(h.DynamoStore, "from_env", classmethod(lambda cls: store))
+    monkeypatch.setattr(h, "AgentCoreInvoker", lambda: invoker)
+    monkeypatch.setattr(h, "run_tick", lambda *a: pytest.fail("a replay must not run a tick"))
+    trip_id = store.trips[0].trip_id
+
+    result = h.handler({"mode": "replay", "trip_id": trip_id}, None)
+    assert result == {"mode": "replay", "trip_id": trip_id, "items": 4}
+    (payload,) = invoker.payloads
+    assert payload.trigger == "replay" and payload.replay and payload.trip_id == trip_id
+    newest = max(i.published for i in payload.new_items)
+    assert datetime.now(UTC) - newest < timedelta(minutes=6)
+    assert store.state["seen"] == {}
+
+
+def test_handler_replay_unknown_trip(tmp_path, monkeypatch):
+    store = make_store(tmp_path, date(2026, 12, 19))
+    invoker = Recorder()
+    monkeypatch.setattr(h.DynamoStore, "from_env", classmethod(lambda cls: store))
+    monkeypatch.setattr(h, "AgentCoreInvoker", lambda: invoker)
+    result = h.handler({"mode": "replay", "trip_id": "nope"}, None)
+    assert result["error"] == "unknown trip" and invoker.payloads == []
+
+
+def test_handler_schedule_event_runs_a_tick(monkeypatch):
+    calls = []
+    monkeypatch.setattr(h.DynamoStore, "from_env", classmethod(lambda cls: "store"))
+    monkeypatch.setattr(h, "AgentCoreInvoker", lambda: "invoker")
+    monkeypatch.setattr(h, "run_tick", lambda now, store, invoker: calls.append((store, invoker)))
+    h.handler({}, None)
+    assert calls == [("store", "invoker")]
+
+
+def test_agentcore_client_waits_and_never_retries(monkeypatch):
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "x")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "y")
+    client = h.AgentCoreInvoker().client
+    assert client.meta.config.read_timeout == h.INVOKE_READ_TIMEOUT_S
+    assert client.meta.config.retries["total_max_attempts"] == 1
+
+
 # --- AgentCoreInvoker with fakes -------------------------------------------------------------
 
 
