@@ -143,6 +143,12 @@ and a merged timeline API; `POST /trips/parse`; the React app in `web/` (see `we
 Amplify; `scripts/deploy_web.sh`, `scripts/export_web_data.py` (corridor and mock data),
 `scripts/screenshots.py`; screenshots in `docs/screenshots/`.
 
+Done (design, branch `a/design`, not pushed): "Night Watch" redesign of `web/` (Tailwind v4,
+@fontsource fonts, lucide, motion; see `web/README.md`). Setup moved to `/new` (`/setup`
+redirects). Basemap is Esri Dark Gray Canvas (CARTO now needs an API key). The countdown is
+baked in by `deploy_web.sh` from the collector schedule. Screenshots in `docs/screenshots/`
+(01–08) come from `scripts/screenshots.py`.
+
 Next (see `prmpts.md`):
 
 - **P6**: demo reset (a replay on unchanged state sends no alert; today that means deleting the
@@ -154,4 +160,4 @@ Known gaps: no auth on `/replay` and the webhook (only throttling); SES sandbox 
 sender; the `read_article` browser tool is enabled in the runtime (`USE_BROWSER=true`) but not yet
 exercised in the cloud; `docs/architecture.md` and `docs/writeup.md` are skeletons. The cloud Plan B often falls back to the
 template now (the model names a blocked place twice); the parser is Nova 2 Lite on a prompt only, so
-the user confirms its days on `/setup`.
+the user confirms its days on `/new`.

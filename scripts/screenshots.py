@@ -4,10 +4,11 @@
     pip install playwright && playwright install chromium
     python scripts/screenshots.py --url https://main.<id>.amplifyapp.com --out docs/screenshots
 
-Steps: setup page after parsing the sample itinerary, the demo trip before a replay, then it
-presses "Replay Dec 5 closure", waits for the agent's run to land and shoots again. Replay sends
-a real Telegram alert to the demo chat. ``--create`` also presses "Create trip" and prints the new
-trip id (delete it afterwards: it is a real trip).
+Shots: home; the setup wizard's three steps (Paste → Review → Watch) on the sample itinerary;
+the demo trip's dashboard before a replay (empty when the trip has no runs yet: reset it first);
+the replay in progress; the dashboard after the agent's run lands; the Telegram preview.
+Replay sends a real Telegram alert to the demo chat. ``--create`` also presses "Start watching"
+(shoots the armed state) and prints the new trip id: delete it afterwards, it is a real trip.
 """
 
 import argparse
@@ -17,6 +18,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 SAMPLE = "Dec 26 drive Delhi to Manali, 27 Sissu snow day, 28 Solang, 29 back to Delhi"
+OLD = ["01-setup.png", "02-dashboard-before-replay.png", "03-dashboard-after-replay.png"]
 
 
 def main() -> int:
@@ -28,33 +30,60 @@ def main() -> int:
     ap.add_argument("--wait", type=int, default=150, help="seconds to wait for the replay run")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
+    for name in OLD:  # shots from the first web app, replaced by the ones below
+        (args.out / name).unlink(missing_ok=True)
     base = args.url.rstrip("/")
+
+    def shot(name: str) -> None:
+        page.screenshot(path=str(args.out / name))
+        print("saved", args.out / name)
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": 1280, "height": 720})
         errors: list[str] = []
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: errors.append(str(e)))
 
-        page.goto(f"{base}/setup", wait_until="networkidle")
-        page.get_by_label("Paste your itinerary").fill(SAMPLE)
-        page.get_by_role("button", name="Parse itinerary").click()
+        page.goto(base, wait_until="networkidle")
+        page.wait_for_timeout(1500)  # hero animation
+        shot("01-home.png")
+
+        page.goto(f"{base}/new", wait_until="networkidle")
+        page.get_by_label("Your plan, in your own words").fill(SAMPLE)
+        page.wait_for_timeout(400)
+        shot("02-setup-paste.png")
+        page.get_by_role("button", name="Read itinerary").click()
         page.wait_for_selector("text=Check what we understood", timeout=60_000)
-        page.get_by_text("Check what we understood").scroll_into_view_if_needed()
-        page.screenshot(path=str(args.out / "01-setup.png"))
+        page.wait_for_timeout(600)
+        shot("03-setup-review.png")
+        page.get_by_role("button", name="Continue").click()
+        page.wait_for_selector("text=Ready to watch")
+        page.wait_for_timeout(600)
+        shot("04-setup-watch.png")
         if args.create:
-            page.get_by_role("button", name="Create trip").click()
-            page.wait_for_url("**/trip/*", timeout=30_000)
+            page.get_by_role("button", name="Start watching").click()
+            page.wait_for_selector("text=Agent armed.", timeout=30_000)
+            page.wait_for_timeout(1500)
+            shot("04b-setup-armed.png")
+            page.wait_for_url("**/trip/*", timeout=15_000)
             print("created", page.url.rsplit("/", 1)[-1])
 
         page.goto(f"{base}/trip/{args.trip}", wait_until="networkidle")
-        page.wait_for_timeout(1500)  # map tiles
-        page.screenshot(path=str(args.out / "02-dashboard-before-replay.png"))
+        page.wait_for_timeout(2000)  # map tiles
+        shot("05-dashboard-before-replay.png")
 
-        page.get_by_role("button", name="Replay Dec 5 closure").click()
-        page.wait_for_selector("text=alert sent on Telegram", timeout=args.wait * 1000)
-        page.wait_for_timeout(2500)  # map recolours, tiles settle
-        page.screenshot(path=str(args.out / "03-dashboard-after-replay.png"))
+        page.get_by_role("button", name="Replay Dec 5 closure").first.click()
+        page.wait_for_selector("text=Agent is checking the corridor")
+        page.wait_for_timeout(800)
+        shot("06-dashboard-replaying.png")
+        page.wait_for_selector("text=Alert sent on Telegram", timeout=args.wait * 1000)
+        page.wait_for_timeout(7000)  # card animates in, map recolours, the toast clears
+        shot("07-dashboard-after-replay.png")
+
+        page.get_by_role("button", name="Telegram preview").click()
+        page.wait_for_timeout(500)
+        shot("08-telegram-preview.png")
         print("console errors:", errors or "none")
         browser.close()
     return 0
