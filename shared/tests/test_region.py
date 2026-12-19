@@ -63,3 +63,32 @@ def test_ppb_region_overrides(mumbai_profile, monkeypatch):
     from collector.handler import AgentCoreInvoker
 
     assert AgentCoreInvoker().ssm.meta.region_name == "us-west-2"
+
+
+def test_agent_bedrock_model(mumbai_profile):
+    from agent.pipeline import EXTRACT_MODEL_ID, PLAN_MODEL_ID, bedrock_model
+
+    for model_id in (EXTRACT_MODEL_ID, PLAN_MODEL_ID):
+        model = bedrock_model(model_id, max_tokens=10)
+        assert model.client.meta.region_name == "us-east-1"
+
+
+def test_agent_browser_session(mumbai_profile, monkeypatch):
+    import contextlib
+
+    import bedrock_agentcore.tools.browser_client as browser_client
+
+    from agent.tools import read_article
+
+    regions = []
+
+    @contextlib.contextmanager
+    def fake_session(region, **kwargs):
+        regions.append(region)
+        raise RuntimeError("no network in tests")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(browser_client, "browser_session", fake_session)
+    result = read_article("https://example.com/a")
+    assert regions == ["us-east-1"]
+    assert "could not be loaded" in str(result)
