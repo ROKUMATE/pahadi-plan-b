@@ -1,0 +1,26 @@
+[
+  {
+    "trip_id": "fam-manali-dec26",
+    "date": "2026-12-26",
+    "segment_ids": ["DEL-CHD", "CHD-MANDI", "MANDI-KUL", "KUL-MNL"],
+    "activity": "Drive Delhi → Manali (about 540 km, leave by 5 am)"
+  },
+  {
+    "trip_id": "fam-manali-dec26",
+    "date": "2026-12-27",
+    "segment_ids": ["MNL-SOL", "SOL-ATS", "ATN-SIS"],
+    "activity": "Snow day at Sissu via the Atal Tunnel, back to Manali by evening"
+  },
+  {
+    "trip_id": "fam-manali-dec26",
+    "date": "2026-12-28",
+    "segment_ids": ["MNL-SOL"],
+    "activity": "Solang Nala: snow play and ropeway"
+  },
+  {
+    "trip_id": "fam-manali-dec26",
+    "date": "2026-12-29",
+    "segment_ids": ["KUL-MNL", "MANDI-KUL", "CHD-MANDI", "DEL-CHD"],
+    "activity": "Return drive Manali → Delhi"
+  }
+]

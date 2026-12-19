@@ -1,0 +1,33 @@
+{
+  "trip_id": "fam-manali-dec26",
+  "new_items": [
+    {
+      "item_id": "54ec5123e320f8b710deacc916647485d4b3778b",
+      "feed": "news",
+      "title": "Only 4x4 vehicles allowed from Atal Tunnel to Sissu after fresh snowfall",
+      "url": "https://news.example.com/himachal/2026/12/26/atal-tunnel-sissu-4x4-only",
+      "published": "2026-12-26T16:40:00+05:30",
+      "summary": "Lahaul police are letting only four-wheel-drive vehicles past the North Portal towards Sissu after overnight snow left the road icy; two-wheel-drive cars are being turned back at the tunnel.",
+      "matched_segments": ["SOL-ATS", "ATN-SIS"]
+    },
+    {
+      "item_id": "23d5c759b92c1339889ee8d0cd0202f0dc77f2c3",
+      "feed": "sachet",
+      "title": "Orange alert: heavy snowfall likely in Lahaul and Spiti",
+      "url": "https://sachet.example.org/cap/HP-20261226-LS-SNOW-ORANGE",
+      "published": "2026-12-26T14:00:00+05:30",
+      "summary": "CAP alert for Himachal Pradesh: heavy snowfall is likely over the higher reaches of Lahaul and Spiti district in the next 24 hours. Avoid non-essential travel and follow advisories from the district administration.",
+      "matched_segments": ["ATN-SIS"]
+    },
+    {
+      "item_id": "02d819d8a49770f220baf18c9abcd5108595ca56",
+      "feed": "news",
+      "title": "Shimla's Ridge to host a week-long winter carnival",
+      "url": "https://news.example.com/himachal/2026/12/26/shimla-winter-carnival",
+      "published": "2026-12-26T11:15:00+05:30",
+      "summary": "Folk music evenings, food stalls and a craft fair are planned on the Ridge and the Mall Road from Christmas to New Year.",
+      "matched_segments": []
+    }
+  ],
+  "replay": false
+}

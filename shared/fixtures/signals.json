@@ -1,0 +1,35 @@
+[
+  {
+    "segment_ids": ["ATN-SIS"],
+    "status": "restricted_4x4",
+    "reported_at": "2026-12-26T16:40:00+05:30",
+    "fetched_at": "2026-12-26T17:05:00+05:30",
+    "source": "news.example.com",
+    "source_type": "news",
+    "url": "https://news.example.com/himachal/2026/12/26/atal-tunnel-sissu-4x4-only",
+    "evidence": "Police allow only 4x4 vehicles beyond the Atal Tunnel North Portal towards Sissu; 2WD cars are being turned back.",
+    "confidence": 0.8
+  },
+  {
+    "segment_ids": ["ATN-SIS"],
+    "status": "unknown",
+    "reported_at": "2026-12-26T14:00:00+05:30",
+    "fetched_at": "2026-12-26T17:05:00+05:30",
+    "source": "SACHET (NDMA)",
+    "source_type": "sachet",
+    "url": "https://sachet.example.org/cap/HP-20261226-LS-SNOW-ORANGE",
+    "evidence": "Orange alert for heavy snowfall over Lahaul and Spiti for the next 24 hours.",
+    "confidence": 0.9
+  },
+  {
+    "segment_ids": ["SOL-ATS"],
+    "status": "one_way",
+    "reported_at": "2026-12-26T15:30:00+05:30",
+    "fetched_at": "2026-12-26T17:05:00+05:30",
+    "source": "Kullu district police traffic advisory",
+    "source_type": "police",
+    "url": null,
+    "evidence": "Traffic between Dhundhi and the South Portal is running one way while snow is cleared.",
+    "confidence": 0.7
+  }
+]

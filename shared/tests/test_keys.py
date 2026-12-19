@@ -1,0 +1,30 @@
+from datetime import date, datetime
+
+import pytest
+
+from shared import keys
+
+IST_EVENING = datetime.fromisoformat("2026-12-26T17:10:00+05:30")
+
+
+def test_key_formats():
+    assert keys.trip_pk("fam") == "TRIP#fam"
+    assert keys.meta_sk() == "META"
+    assert keys.day_sk(date(2026, 12, 27)) == "DAY#2026-12-27"
+    assert keys.seg_pk("ATN-SIS") == "SEG#ATN-SIS"
+    assert keys.sig_sk(IST_EVENING, "abc") == "SIG#2026-12-26T11:40:00Z#abc"
+    assert keys.decision_sk(IST_EVENING) == "DECISION#2026-12-26T11:40:00Z"
+    assert keys.draft_sk("d1") == "DRAFT#d1"
+    assert keys.seen_pk("abc") == "SEEN#abc"
+    assert (keys.TABLE_NAME_ENV, keys.BUCKET_ENV) == ("PPB_TABLE", "PPB_BUCKET")
+
+
+def test_time_keys_sort_chronologically_across_offsets():
+    earlier_ist = datetime.fromisoformat("2026-12-26T17:00:00+05:30")  # 11:30Z
+    later_utc = datetime.fromisoformat("2026-12-26T11:35:00+00:00")
+    assert keys.decision_sk(earlier_ist) < keys.decision_sk(later_utc)
+
+
+def test_naive_timestamps_rejected():
+    with pytest.raises(ValueError):
+        keys.decision_sk(datetime(2026, 12, 26, 17, 10))
