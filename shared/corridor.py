@@ -5,7 +5,12 @@ map). Points are rough (lat, lon) endpoints, good enough for weather lookups and
 """
 
 import re
+from datetime import timedelta, timezone
 from typing import TypedDict
+
+# India Standard Time. A fixed offset (no DST since 1945) so no tzdata is needed in slim
+# Docker/Lambda images. Use for "today" on the trip: now.astimezone(IST).date().
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
 
 
 class Segment(TypedDict):
@@ -94,3 +99,41 @@ def match_segments(text: str) -> list[str]:
     if not text:
         return []
     return [seg_id for seg_id, pattern in _PATTERNS if pattern.search(text)]
+
+
+# Himachal districts (as named in IMD/SACHET alerts) → corridor segments they cover.
+DISTRICT_SEGMENTS: dict[str, list[str]] = {
+    "Kullu": ["KUL-MNL", "MNL-SOL", "SOL-ATS"],
+    "Lahaul and Spiti": ["ATN-SIS", "SIS-KEY"],
+    "Mandi": ["CHD-MANDI", "MANDI-KUL"],
+    "Bilaspur": ["CHD-MANDI"],
+}
+
+_B, _E = r"(?<![0-9A-Za-z])", r"(?![0-9A-Za-z])"
+_DISTRICT_PATTERNS: dict[str, re.Pattern[str]] = {
+    "Kullu": re.compile(rf"{_B}kullu{_E}", re.IGNORECASE),
+    # "Lahaul and Spiti", "Lahaul & Spiti", "Lahul and Spiti", "Lahaul-Spiti", "Lahaul Spiti"
+    "Lahaul and Spiti": re.compile(
+        rf"{_B}laha?ul\s*(?:(?:and|&)\s*|[-–]\s*)?spiti{_E}", re.IGNORECASE
+    ),
+    "Mandi": re.compile(rf"{_B}mandi{_E}", re.IGNORECASE),
+    "Bilaspur": re.compile(rf"{_B}bilaspur{_E}", re.IGNORECASE),
+}
+_SEGMENT_ORDER = {seg["id"]: i for i, seg in enumerate(SEGMENTS)}
+
+
+def match_districts(text: str) -> list[str]:
+    """Return ids of segments covered by Himachal districts named in ``text``.
+
+    Case-insensitive, word-boundary aware, de-duplicated, corridor order. Callers must check
+    the text is about Himachal Pradesh: Bilaspur and "Mandi ..." towns exist in other states.
+    """
+    if not text:
+        return []
+    hits = {
+        seg_id
+        for district, pattern in _DISTRICT_PATTERNS.items()
+        if pattern.search(text)
+        for seg_id in DISTRICT_SEGMENTS[district]
+    }
+    return sorted(hits, key=_SEGMENT_ORDER.__getitem__)

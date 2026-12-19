@@ -1,0 +1,74 @@
+[
+  {
+    "segment_id": "DEL-CHD",
+    "fetched_at": "2026-12-26T17:05:00+05:30",
+    "snowfall_cm_next_12h": 0.0,
+    "snowfall_cm_next_24h": 0.0,
+    "min_temp_c_next_12h": 8.5,
+    "min_visibility_m_next_12h": 900.0,
+    "source": "openmeteo"
+  },
+  {
+    "segment_id": "CHD-MANDI",
+    "fetched_at": "2026-12-26T17:05:00+05:30",
+    "snowfall_cm_next_12h": 0.0,
+    "snowfall_cm_next_24h": 0.0,
+    "min_temp_c_next_12h": 5.0,
+    "min_visibility_m_next_12h": null,
+    "source": "openmeteo"
+  },
+  {
+    "segment_id": "MANDI-KUL",
+    "fetched_at": "2026-12-26T17:05:00+05:30",
+    "snowfall_cm_next_12h": 0.0,
+    "snowfall_cm_next_24h": 0.0,
+    "min_temp_c_next_12h": 2.5,
+    "min_visibility_m_next_12h": 12000.0,
+    "source": "openmeteo"
+  },
+  {
+    "segment_id": "KUL-MNL",
+    "fetched_at": "2026-12-26T17:05:00+05:30",
+    "snowfall_cm_next_12h": 0.5,
+    "snowfall_cm_next_24h": 1.0,
+    "min_temp_c_next_12h": -1.0,
+    "min_visibility_m_next_12h": 6000.0,
+    "source": "openmeteo"
+  },
+  {
+    "segment_id": "MNL-SOL",
+    "fetched_at": "2026-12-26T17:05:00+05:30",
+    "snowfall_cm_next_12h": 2.0,
+    "snowfall_cm_next_24h": 4.0,
+    "min_temp_c_next_12h": -3.0,
+    "min_visibility_m_next_12h": 2500.0,
+    "source": "openmeteo"
+  },
+  {
+    "segment_id": "SOL-ATS",
+    "fetched_at": "2026-12-26T17:05:00+05:30",
+    "snowfall_cm_next_12h": 9.0,
+    "snowfall_cm_next_24h": 14.0,
+    "min_temp_c_next_12h": -6.0,
+    "min_visibility_m_next_12h": 400.0,
+    "source": "openmeteo"
+  },
+  {
+    "segment_id": "ATN-SIS",
+    "fetched_at": "2026-12-26T17:05:00+05:30",
+    "snowfall_cm_next_12h": 18.0,
+    "snowfall_cm_next_24h": 26.0,
+    "min_temp_c_next_12h": -8.0,
+    "min_visibility_m_next_12h": 150.0,
+    "source": "openmeteo"
+  },
+  {
+    "segment_id": "SIS-KEY",
+    "fetched_at": "2026-12-26T17:05:00+05:30",
+    "snowfall_cm_next_12h": 3.0,
+    "snowfall_cm_next_24h": 6.0,
+    "min_temp_c_next_12h": -9.0,
+    "min_visibility_m_next_12h": 1200.0,
+    "source": "openmeteo"
+  }
+]

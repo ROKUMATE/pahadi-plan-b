@@ -28,3 +28,16 @@ def test_time_keys_sort_chronologically_across_offsets():
 def test_naive_timestamps_rejected():
     with pytest.raises(ValueError):
         keys.decision_sk(datetime(2026, 12, 26, 17, 10))
+
+
+def test_weather_keys():
+    assert keys.wx_sk(IST_EVENING) == "WX#2026-12-26T11:40:00Z"
+    assert keys.wxtrig_sk("ATN-SIS") == "WXTRIG#ATN-SIS"
+    assert keys.WX_TTL_DAYS == 3
+
+
+def test_ttl_in():
+    assert keys.ttl_in(3, now=IST_EVENING) == int(IST_EVENING.timestamp()) + 3 * 86400
+    assert keys.ttl_in(1) > int(datetime.now().timestamp())
+    with pytest.raises(ValueError):
+        keys.ttl_in(1, now=datetime(2026, 12, 26))

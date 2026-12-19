@@ -8,14 +8,16 @@ Table: string attributes ``PK`` / ``SK``, TTL attribute ``ttl`` (epoch seconds).
     TRIP#<trip_id>   DAY#<yyyy-mm-dd>          TripDay
     TRIP#<trip_id>   DECISION#<iso>            Decision (latest = query desc, limit 1)
     TRIP#<trip_id>   DRAFT#<draft_id>          Draft
+    TRIP#<trip_id>   WXTRIG#<seg_id>           last weather-triggered wake for that segment
     SEG#<seg_id>     SIG#<iso>#<item_hash>     RoadSignal (one copy per segment it names)
+    SEG#<seg_id>     WX#<iso>                  WeatherSnapshot, ttl WX_TTL_DAYS
     SEEN#<url_hash>  META                      dedupe marker for a FeedItem, with ttl
 
 Timestamps in keys are UTC, ``YYYY-MM-DDTHH:MM:SSZ``, so SKs sort chronologically.
 Must stay standard-library only: infra/ imports this module.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 TABLE_NAME_ENV = "PPB_TABLE"
 BUCKET_ENV = "PPB_BUCKET"
@@ -23,6 +25,8 @@ BUCKET_ENV = "PPB_BUCKET"
 PK_ATTR = "PK"
 SK_ATTR = "SK"
 TTL_ATTR = "ttl"
+
+WX_TTL_DAYS = 3
 
 
 def _iso(dt: datetime) -> str:
@@ -61,3 +65,19 @@ def draft_sk(draft_id: str) -> str:
 
 def seen_pk(url_hash: str) -> str:
     return f"SEEN#{url_hash}"
+
+
+def wx_sk(fetched_at: datetime) -> str:
+    return f"WX#{_iso(fetched_at)}"
+
+
+def wxtrig_sk(seg_id: str) -> str:
+    return f"WXTRIG#{seg_id}"
+
+
+def ttl_in(days: float, *, now: datetime | None = None) -> int:
+    """Epoch seconds ``days`` from ``now`` (default: current time), for the ``ttl`` attribute."""
+    start = now if now is not None else datetime.now(UTC)
+    if start.tzinfo is None or start.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    return int((start + timedelta(days=days)).timestamp())

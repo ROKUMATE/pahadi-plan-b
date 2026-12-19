@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic import TypeAdapter
 
-from shared.corridor import match_segments
+from shared.corridor import SEGMENT_BY_ID, match_segments
 from shared.schemas import (
     AgentPayload,
     Decision,
@@ -15,6 +15,7 @@ from shared.schemas import (
     RoadSignal,
     Trip,
     TripDay,
+    WeatherSnapshot,
     band_for,
     feed_item_id,
 )
@@ -26,6 +27,7 @@ SCHEMA_FOR = {
     "trip_days.json": TypeAdapter(list[TripDay]),
     "new_items.json": TypeAdapter(AgentPayload),
     "signals.json": TypeAdapter(list[RoadSignal]),
+    "weather.json": TypeAdapter(list[WeatherSnapshot]),
     "decision.json": TypeAdapter(Decision),
     "draft.json": TypeAdapter(Draft),
 }
@@ -59,6 +61,19 @@ def test_new_items_are_consistent_with_helpers():
         assert item.item_id == feed_item_id(item.url, item.title, item.published)
         assert item.matched_segments == match_segments(f"{item.title} {item.summary or ''}")
     assert [bool(i.matched_segments) for i in payload.new_items] == [True, True, False]
+
+
+def test_new_items_payload_defaults():
+    payload: AgentPayload = load("new_items.json")
+    assert payload.weather == [] and payload.trigger == "news"
+
+
+def test_weather_covers_every_segment_once():
+    weather: list[WeatherSnapshot] = load("weather.json")
+    assert sorted(w.segment_id for w in weather) == sorted(SEGMENT_BY_ID)
+    heavy = {w.segment_id for w in weather if w.snowfall_cm_next_12h >= 5}
+    assert heavy == {"SOL-ATS", "ATN-SIS"}
+    assert all(w.snowfall_cm_next_24h >= w.snowfall_cm_next_12h for w in weather)
 
 
 def test_decision_bands_match_band_for():

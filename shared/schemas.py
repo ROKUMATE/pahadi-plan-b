@@ -92,12 +92,29 @@ class FeedItem(_Contract):
     matched_segments: list[SegmentId]  # may be empty: irrelevant items are kept for audit
 
 
+class WeatherSnapshot(_Contract):
+    """Worst-checkpoint weather outlook for one segment, as fetched by the collector."""
+
+    segment_id: SegmentId
+    fetched_at: AwareDatetime
+    snowfall_cm_next_12h: float = Field(ge=0)
+    snowfall_cm_next_24h: float = Field(ge=0)
+    min_temp_c_next_12h: float
+    min_visibility_m_next_12h: float | None = None  # None when the model has no visibility
+    source: Literal["openmeteo"] = "openmeteo"
+
+
+Trigger = Literal["news", "weather", "replay", "manual"]
+
+
 class AgentPayload(_Contract):
     """What the collector (or replay) sends to the agent runtime per trip."""
 
     trip_id: str
     new_items: list[FeedItem]
     replay: bool = False
+    weather: list[WeatherSnapshot] = Field(default_factory=list)
+    trigger: Trigger = "news"
 
 
 class Decision(_Contract):

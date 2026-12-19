@@ -1,6 +1,15 @@
+from datetime import UTC, datetime
+
 import pytest
 
-from shared.corridor import SEGMENT_BY_ID, SEGMENTS, match_segments
+from shared.corridor import (
+    DISTRICT_SEGMENTS,
+    IST,
+    SEGMENT_BY_ID,
+    SEGMENTS,
+    match_districts,
+    match_segments,
+)
 
 
 def test_segment_table_is_consistent():
@@ -52,3 +61,33 @@ def test_aliases_are_unambiguous():
 )
 def test_match_segments(text, expected):
     assert match_segments(text) == expected
+
+
+def test_district_segments_are_known():
+    for seg_ids in DISTRICT_SEGMENTS.values():
+        assert seg_ids and all(s in SEGMENT_BY_ID for s in seg_ids)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Heavy snowfall in Kullu district", ["KUL-MNL", "MNL-SOL", "SOL-ATS"]),
+        ("Orange alert for Lahaul and Spiti", ["ATN-SIS", "SIS-KEY"]),
+        ("LAHAUL & SPITI", ["ATN-SIS", "SIS-KEY"]),
+        ("Lahul and Spiti", ["ATN-SIS", "SIS-KEY"]),
+        ("Lahaul-Spiti", ["ATN-SIS", "SIS-KEY"]),
+        ("Lahaul Spiti", ["ATN-SIS", "SIS-KEY"]),
+        ("Mandi, Bilaspur", ["CHD-MANDI", "MANDI-KUL"]),  # deduped, corridor order
+        ("Bilaspur", ["CHD-MANDI"]),
+        ("Spiti, Kullu and Mandi", ["CHD-MANDI", "MANDI-KUL", "KUL-MNL", "MNL-SOL", "SOL-ATS"]),
+        ("Lahaul", []),  # the district needs Spiti too; plain "Lahaul" is a segment alias
+        ("Mandir", []),
+        ("", []),
+    ],
+)
+def test_match_districts(text, expected):
+    assert match_districts(text) == expected
+
+
+def test_ist_offset():
+    assert datetime(2026, 12, 26, 20, 0, tzinfo=UTC).astimezone(IST).date().day == 27
