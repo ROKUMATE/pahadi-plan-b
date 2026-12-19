@@ -11,6 +11,8 @@ set -euo pipefail
 REGION="${PPB_REGION:-us-east-1}"
 WEB_ORIGIN="${WEB_ORIGIN:-https://main.d1prw1jj8bmdmo.amplifyapp.com}"
 cd "$(dirname "$0")/.."
+# shellcheck source=scripts/_env.sh
+source scripts/_env.sh
 
 state() {
   local name

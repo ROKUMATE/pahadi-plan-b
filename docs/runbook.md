@@ -56,7 +56,9 @@ aws sts get-caller-identity --query Arn --output text
 docker info >/dev/null 2>&1 && echo "docker up" || echo "docker DOWN: start Docker Desktop"
 ```
 
-Python environment (once):
+Python environment (once). Use **Python 3.12**: the project pins to it, and a newer default `python3`
+(for example 3.15) may lack wheels for the dependencies. `scripts/service.sh` and
+`scripts/scheduler.sh` use `./.venv` automatically, so you do not need to activate it first.
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
@@ -231,16 +233,17 @@ The CDK bootstrap stack stays; delete `CDKToolkit` only if you are leaving the a
 
 ## 8. When something breaks
 
-| Symptom                                            | Likely cause and fix                                                                                                          |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Replay runs but no Telegram alert                  | The state is unchanged: run `demo_reset.py` first. Else check `TELEGRAM_BOT_TOKEN` is in Secrets Manager (section 2, step 3). |
-| Telegram buttons do nothing                        | Webhook is off or broken: `python scripts/set_webhook.py` and read `last_error_message`.                                      |
-| "Ask hotel" says it could not send                 | SES identities not verified (`python scripts/ses_verify.py`), or the sender is not the verified one.                          |
-| Dashboard empty or "could not reach the API"       | The API URL or CORS: `PpbApi` must be deployed with the right `-c webOrigin=...`; redeploy the web app after API changes.     |
-| Timeline never updates after Replay                | Look at the agent log group. A Bedrock access error means Nova model access is missing in `us-east-1`.                        |
-| `cdk deploy` fails at the agent image              | Docker is not running, or no network. Start Docker and rerun.                                                                 |
-| `cdk deploy` says "Other CLIs are reading cdk.out" | Another deploy is still running. Wait for it, or check `ps` for a `cdk` process.                                              |
-| Deploy bundling error for Lambda                   | `uv` is missing from `PATH` (Docker is the fallback).                                                                         |
-| Something went to `ap-south-1`                     | Your CLI default region leaked in. Always `export PPB_REGION=us-east-1`.                                                      |
-| Dashboard countdown wrong                          | Baked in at build time: rerun `scripts/deploy_web.sh`.                                                                        |
-| `read_article` errors in the agent log             | Check the image has `libatomic1` (it does since 20 Dec) and run `python scripts/browser_check.py`.                            |
+| Symptom                                            | Likely cause and fix                                                                                                                    |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Replay runs but no Telegram alert                  | The state is unchanged: run `demo_reset.py` first. Else check `TELEGRAM_BOT_TOKEN` is in Secrets Manager (section 2, step 3).           |
+| Telegram buttons do nothing                        | Webhook is off or broken: `python scripts/set_webhook.py` and read `last_error_message`.                                                |
+| "Ask hotel" says it could not send                 | SES identities not verified (`python scripts/ses_verify.py`), or the sender is not the verified one.                                    |
+| Dashboard empty or "could not reach the API"       | The API URL or CORS: `PpbApi` must be deployed with the right `-c webOrigin=...`; redeploy the web app after API changes.               |
+| Timeline never updates after Replay                | Look at the agent log group. A Bedrock access error means Nova model access is missing in `us-east-1`.                                  |
+| `cdk deploy` fails at the agent image              | Docker is not running, or no network. Start Docker and rerun.                                                                           |
+| `cdk deploy` says "Other CLIs are reading cdk.out" | Another deploy is still running. Wait for it, or check `ps` for a `cdk` process.                                                        |
+| Deploy bundling error for Lambda                   | `uv` is missing from `PATH` (Docker is the fallback).                                                                                   |
+| `ModuleNotFoundError: No module named 'aws_cdk'`   | No project venv: CDK runs `python3 app.py` with whatever `python3` is on `PATH`. Create `./.venv` (section 1); the scripts then use it. |
+| Something went to `ap-south-1`                     | Your CLI default region leaked in. Always `export PPB_REGION=us-east-1`.                                                                |
+| Dashboard countdown wrong                          | Baked in at build time: rerun `scripts/deploy_web.sh`.                                                                                  |
+| `read_article` errors in the agent log             | Check the image has `libatomic1` (it does since 20 Dec) and run `python scripts/browser_check.py`.                                      |

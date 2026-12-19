@@ -14,7 +14,9 @@ set -euo pipefail
 
 REGION="${PPB_REGION:-us-east-1}"
 cd "$(dirname "$0")/.."
-PY="${PYTHON:-python}"
+# shellcheck source=scripts/_env.sh
+source scripts/_env.sh
+PY=python3
 
 api_url() {
   aws --region "$REGION" cloudformation describe-stacks --stack-name PpbApi \
