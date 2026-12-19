@@ -2,13 +2,13 @@
   "trip_id": "fam-manali-dec26",
   "at": "2026-12-26T17:10:00+05:30",
   "segment_risks": {
-    "DEL-CHD": 0.03,
-    "CHD-MANDI": 0.06,
-    "MANDI-KUL": 0.09,
-    "KUL-MNL": 0.14,
-    "MNL-SOL": 0.22,
-    "SOL-ATS": 0.46,
-    "ATN-SIS": 0.81
+    "DEL-CHD": 0.0,
+    "CHD-MANDI": 0.0,
+    "MANDI-KUL": 0.0,
+    "KUL-MNL": 0.02,
+    "MNL-SOL": 0.18,
+    "SOL-ATS": 0.53,
+    "ATN-SIS": 0.74
   },
   "bands": {
     "DEL-CHD": "green",
@@ -23,9 +23,7 @@
   "alert_text": "Heads up for tomorrow (27 Dec): the road from the Atal Tunnel North Portal to Sissu is open to 4x4 vehicles only after fresh snow, and an orange snowfall alert is out for Lahaul. Your car is 2WD, so the Sissu day is RED.",
   "plan_b": "Swap days: do Solang Nala on 27 Dec (stays on the Manali side) and keep Sissu for 28 Dec if the 4x4 restriction is lifted by then. If you still want Sissu tomorrow, hire a local 4x4 taxi from Manali and plan to turn back by 2 pm.",
   "why": [
-    "ATN-SIS: news report at 16:40 IST says only 4x4 vehicles are allowed past the North Portal; trip vehicle is 2WD.",
-    "ATN-SIS: SACHET orange alert for heavy snowfall in Lahaul and Spiti for the next 24 h.",
-    "SOL-ATS: police one-way regulation near Dhundhi plus about 12 cm of snow forecast in the next 12 h.",
-    "All other segments: no adverse reports and little or no snowfall forecast."
+    "ATN-SIS: restricted_4x4 (news, 0.5h old, conf 0.8) + 18cm snow next 12h, min -8°C, vis 150m",
+    "SOL-ATS: one_way (police, 1.7h old, conf 0.7) + 9cm snow next 12h, min -6°C"
   ]
 }
