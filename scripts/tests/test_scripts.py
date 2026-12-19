@@ -23,3 +23,13 @@ def test_webhook_params():
     params = set_webhook.webhook_params("https://x.example/telegram/webhook", "abc")
     assert params["allowed_updates"] == ["callback_query", "message"]
     assert params["secret_token"] == "abc" and params["drop_pending_updates"] is True
+
+
+def test_web_data_files_are_in_sync_and_valid():
+    import export_web_data as ex
+
+    assert ex.main(["--check"]) == 0, "run: python scripts/export_web_data.py"
+    data = ex.build()
+    timeline = data[ex.Path("public/mock/timeline.json")]
+    kinds = [e["kind"] for e in timeline["entries"]]
+    assert kinds.count("run") == 2 and "draft" in kinds and "decision" in kinds

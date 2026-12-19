@@ -1,0 +1,66 @@
+[
+  {
+    "id": "DEL-CHD",
+    "name": "Delhi → Chandigarh",
+    "points": [
+      [28.61, 77.21],
+      [30.73, 76.78]
+    ]
+  },
+  {
+    "id": "CHD-MANDI",
+    "name": "Chandigarh → Mandi",
+    "points": [
+      [31.24, 76.5],
+      [31.71, 76.93]
+    ]
+  },
+  {
+    "id": "MANDI-KUL",
+    "name": "Mandi → Kullu",
+    "points": [
+      [31.71, 76.93],
+      [31.96, 77.11]
+    ]
+  },
+  {
+    "id": "KUL-MNL",
+    "name": "Kullu → Manali",
+    "points": [
+      [31.96, 77.11],
+      [32.24, 77.19]
+    ]
+  },
+  {
+    "id": "MNL-SOL",
+    "name": "Manali → Solang Nala",
+    "points": [
+      [32.24, 77.19],
+      [32.32, 77.15]
+    ]
+  },
+  {
+    "id": "SOL-ATS",
+    "name": "Solang → Atal Tunnel (S)",
+    "points": [
+      [32.32, 77.15],
+      [32.37, 77.17]
+    ]
+  },
+  {
+    "id": "ATN-SIS",
+    "name": "Atal Tunnel (N) → Sissu",
+    "points": [
+      [32.4, 77.15],
+      [32.48, 77.12]
+    ]
+  },
+  {
+    "id": "SIS-KEY",
+    "name": "Sissu → Keylong",
+    "points": [
+      [32.48, 77.12],
+      [32.57, 77.03]
+    ]
+  }
+]

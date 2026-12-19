@@ -1,0 +1,215 @@
+{
+  "trip_id": "fam-manali-dec26",
+  "entries": [
+    {
+      "kind": "run",
+      "trip_id": "fam-manali-dec26",
+      "at": "2026-12-26T17:10:00+05:30",
+      "trigger": "replay",
+      "items_in": 4,
+      "items_kept": 3,
+      "items_rejected": [
+        {
+          "title": "Best time to visit Manali in winter",
+          "reason": "travel guide"
+        }
+      ],
+      "articles_opened": 1,
+      "signals_saved": 4,
+      "bands": {
+        "DEL-CHD": "green",
+        "CHD-MANDI": "green",
+        "MANDI-KUL": "green",
+        "KUL-MNL": "green",
+        "MNL-SOL": "green",
+        "SOL-ATS": "amber",
+        "ATN-SIS": "red"
+      },
+      "changed": true,
+      "alerted": true,
+      "plan_source": "model",
+      "draft_id": "drf-fam-manali-dec26-001",
+      "models": ["us.amazon.nova-2-lite-v1:0", "us.amazon.nova-pro-v1:0"],
+      "tokens": {
+        "input": 5400,
+        "output": 900
+      },
+      "duration_ms": 23500
+    },
+    {
+      "kind": "decision",
+      "trip_id": "fam-manali-dec26",
+      "at": "2026-12-26T17:10:00+05:30",
+      "segment_risks": {
+        "DEL-CHD": 0.0,
+        "CHD-MANDI": 0.0,
+        "MANDI-KUL": 0.0,
+        "KUL-MNL": 0.02,
+        "MNL-SOL": 0.18,
+        "SOL-ATS": 0.53,
+        "ATN-SIS": 0.74
+      },
+      "bands": {
+        "DEL-CHD": "green",
+        "CHD-MANDI": "green",
+        "MANDI-KUL": "green",
+        "KUL-MNL": "green",
+        "MNL-SOL": "green",
+        "SOL-ATS": "amber",
+        "ATN-SIS": "red"
+      },
+      "changed": true,
+      "alert_text": "Heads up for tomorrow (27 Dec): the road from the Atal Tunnel North Portal to Sissu is open to 4x4 vehicles only after fresh snow, and an orange snowfall alert is out for Lahaul. Your car is 2WD, so the Sissu day is RED.",
+      "plan_b": "Swap days: do Solang Nala on 27 Dec (stays on the Manali side) and keep Sissu for 28 Dec if the 4x4 restriction is lifted by then. If you still want Sissu tomorrow, hire a local 4x4 taxi from Manali and plan to turn back by 2 pm.",
+      "why": [
+        "ATN-SIS: restricted_4x4 (news, 0.5h old, conf 0.8) + 18cm snow next 12h, min -8°C, vis 150m",
+        "SOL-ATS: one_way (police, 1.7h old, conf 0.7) + 9cm snow next 12h, min -6°C"
+      ]
+    },
+    {
+      "kind": "draft",
+      "at": "2026-12-26T17:10:00+05:30",
+      "draft_id": "drf-fam-manali-dec26-001",
+      "trip_id": "fam-manali-dec26",
+      "to": "reservations@snowline-manali.example",
+      "subject": "Request to swap our 27 and 28 December excursions",
+      "body": "Hello Snowline team,\n\nWe are staying with you from 26 to 29 December (booking ref FAM-1226). The road beyond the Atal Tunnel towards Sissu is currently open to 4x4 vehicles only after fresh snow, so could you please move our Sissu excursion from 27 December to 28 December, and bring our Solang Nala activity package forward to 27 December?\n\nIf the Sissu trip on the 28th needs a 4x4 taxi, please let us know the extra cost.\n\nThank you,\nGuest, booking FAM-1226",
+      "status": "PENDING",
+      "created_at": "2026-12-26T17:10:00+05:30"
+    },
+    {
+      "kind": "run",
+      "trip_id": "fam-manali-dec26",
+      "at": "2026-12-26T11:10:00+05:30",
+      "trigger": "news",
+      "items_in": 2,
+      "items_kept": 0,
+      "items_rejected": [
+        {
+          "title": "Manali hotels offer winter discounts",
+          "reason": "promotion"
+        },
+        {
+          "title": "Delhi smog levels this week",
+          "reason": "not about the corridor"
+        }
+      ],
+      "articles_opened": 0,
+      "signals_saved": 0,
+      "bands": {
+        "DEL-CHD": "green",
+        "CHD-MANDI": "green",
+        "MANDI-KUL": "green",
+        "KUL-MNL": "green",
+        "MNL-SOL": "green",
+        "SOL-ATS": "green",
+        "ATN-SIS": "green"
+      },
+      "changed": false,
+      "alerted": false,
+      "plan_source": null,
+      "draft_id": null,
+      "models": ["us.amazon.nova-2-lite-v1:0"],
+      "tokens": {
+        "input": 1500,
+        "output": 160
+      },
+      "duration_ms": 6100
+    },
+    {
+      "kind": "decision",
+      "trip_id": "fam-manali-dec26",
+      "at": "2026-12-26T11:10:00+05:30",
+      "segment_risks": {
+        "DEL-CHD": 0.0,
+        "CHD-MANDI": 0.0,
+        "MANDI-KUL": 0.0,
+        "KUL-MNL": 0.0,
+        "MNL-SOL": 0.0,
+        "SOL-ATS": 0.0,
+        "ATN-SIS": 0.0
+      },
+      "bands": {
+        "DEL-CHD": "green",
+        "CHD-MANDI": "green",
+        "MANDI-KUL": "green",
+        "KUL-MNL": "green",
+        "MNL-SOL": "green",
+        "SOL-ATS": "green",
+        "ATN-SIS": "green"
+      },
+      "changed": false,
+      "alert_text": null,
+      "plan_b": null,
+      "why": []
+    }
+  ],
+  "decisions": [
+    {
+      "trip_id": "fam-manali-dec26",
+      "at": "2026-12-26T17:10:00+05:30",
+      "segment_risks": {
+        "DEL-CHD": 0.0,
+        "CHD-MANDI": 0.0,
+        "MANDI-KUL": 0.0,
+        "KUL-MNL": 0.02,
+        "MNL-SOL": 0.18,
+        "SOL-ATS": 0.53,
+        "ATN-SIS": 0.74
+      },
+      "bands": {
+        "DEL-CHD": "green",
+        "CHD-MANDI": "green",
+        "MANDI-KUL": "green",
+        "KUL-MNL": "green",
+        "MNL-SOL": "green",
+        "SOL-ATS": "amber",
+        "ATN-SIS": "red"
+      },
+      "changed": true,
+      "alert_text": "Heads up for tomorrow (27 Dec): the road from the Atal Tunnel North Portal to Sissu is open to 4x4 vehicles only after fresh snow, and an orange snowfall alert is out for Lahaul. Your car is 2WD, so the Sissu day is RED.",
+      "plan_b": "Swap days: do Solang Nala on 27 Dec (stays on the Manali side) and keep Sissu for 28 Dec if the 4x4 restriction is lifted by then. If you still want Sissu tomorrow, hire a local 4x4 taxi from Manali and plan to turn back by 2 pm.",
+      "why": [
+        "ATN-SIS: restricted_4x4 (news, 0.5h old, conf 0.8) + 18cm snow next 12h, min -8°C, vis 150m",
+        "SOL-ATS: one_way (police, 1.7h old, conf 0.7) + 9cm snow next 12h, min -6°C"
+      ]
+    },
+    {
+      "trip_id": "fam-manali-dec26",
+      "at": "2026-12-26T11:10:00+05:30",
+      "segment_risks": {
+        "DEL-CHD": 0.0,
+        "CHD-MANDI": 0.0,
+        "MANDI-KUL": 0.0,
+        "KUL-MNL": 0.0,
+        "MNL-SOL": 0.0,
+        "SOL-ATS": 0.0,
+        "ATN-SIS": 0.0
+      },
+      "bands": {
+        "DEL-CHD": "green",
+        "CHD-MANDI": "green",
+        "MANDI-KUL": "green",
+        "KUL-MNL": "green",
+        "MNL-SOL": "green",
+        "SOL-ATS": "green",
+        "ATN-SIS": "green"
+      },
+      "changed": false,
+      "alert_text": null,
+      "plan_b": null,
+      "why": []
+    }
+  ],
+  "drafts": [
+    {
+      "draft_id": "drf-fam-manali-dec26-001",
+      "trip_id": "fam-manali-dec26",
+      "to": "reservations@snowline-manali.example",
+      "subject": "Request to swap our 27 and 28 December excursions",
+      "body": "Hello Snowline team,\n\nWe are staying with you from 26 to 29 December (booking ref FAM-1226). The road beyond the Atal Tunnel towards Sissu is currently open to 4x4 vehicles only after fresh snow, so could you please move our Sissu excursion from 27 December to 28 December, and bring our Solang Nala activity package forward to 27 December?\n\nIf the Sissu trip on the 28th needs a 4x4 taxi, please let us know the extra cost.\n\nThank you,\nGuest, booking FAM-1226",
+      "status": "PENDING",
+      "created_at": "2026-12-26T17:10:00+05:30"
+    }
+  ]
+}

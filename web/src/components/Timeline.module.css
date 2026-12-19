@@ -1,0 +1,120 @@
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.item {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 0.9rem 1.1rem;
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.when {
+  font-weight: 700;
+  color: var(--blue);
+}
+
+.kind {
+  font-size: 0.85rem;
+  color: var(--slate-500);
+}
+
+.steps {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.7rem;
+  color: var(--slate-700);
+}
+
+.steps li {
+  position: relative;
+  padding: 0 0 0.35rem 1.3rem;
+}
+
+.steps li::before {
+  content: "";
+  position: absolute;
+  left: 0.2rem;
+  top: 0.55rem;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--blue-ring);
+}
+
+.steps li + li::after {
+  content: "";
+  position: absolute;
+  left: calc(0.2rem + 0.25rem);
+  top: -0.4rem;
+  height: 0.95rem;
+  width: 2px;
+  background: #b7cfe8;
+}
+
+.block {
+  border-left: 4px solid var(--blue-ring);
+  background: var(--blue-soft);
+  border-radius: 0 8px 8px 0;
+  padding: 0.5rem 0.8rem;
+  margin: 0.5rem 0;
+}
+
+.block h4 {
+  margin: 0 0 0.2rem;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--blue);
+}
+
+.block p {
+  margin: 0;
+}
+
+.draft {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin: 0.5rem 0;
+}
+
+.why {
+  margin-top: 0.4rem;
+  font-size: 0.93rem;
+}
+
+.why summary {
+  cursor: pointer;
+  color: var(--blue-ring);
+  font-weight: 600;
+  min-height: 32px;
+}
+
+.why ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+  color: var(--slate-700);
+}
+
+.empty {
+  text-align: center;
+  color: var(--slate-700);
+  padding: 2rem 1rem;
+}
