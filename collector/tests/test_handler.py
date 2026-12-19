@@ -2,13 +2,12 @@
 
 import json
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
 
 import pytest
 
 import collector.handler as h
 from shared.corridor import IST, SEGMENTS
-from shared.schemas import AgentPayload, Trip, TripDay, WeatherSnapshot
+from shared.schemas import AgentPayload, Trip, TripDay
 
 ALL_SEGMENTS = [seg["id"] for seg in SEGMENTS]
 NOW = datetime(2026, 12, 19, 10, 0, tzinfo=UTC)
@@ -185,86 +184,7 @@ def test_cli_requires_local():
         h.main([])
 
 
-# --- DynamoStore / AgentCoreInvoker with fakes ---------------------------------------------------
-
-
-class FakeTable:
-    """Just enough of a boto3 Table: expressions are ignored (DynamoStore re-filters)."""
-
-    def __init__(self) -> None:
-        self.items: dict[tuple[str, str], dict] = {}
-
-    def put_item(self, Item: dict) -> None:
-        self.items[(Item["PK"], Item["SK"])] = Item
-
-    def get_item(self, Key: dict) -> dict:
-        item = self.items.get((Key["PK"], Key["SK"]))
-        return {"Item": item} if item else {}
-
-    def batch_writer(self):
-        return self
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc) -> None:
-        return None
-
-    def scan(self, **kwargs) -> dict:
-        items = sorted(self.items.values(), key=lambda i: (i["PK"], i["SK"]))
-        if "ExclusiveStartKey" not in kwargs:  # two pages, to exercise pagination
-            return {"Items": items[:1], "LastEvaluatedKey": {"PK": "x"}}
-        return {"Items": items[1:]}
-
-    def query(self, **kwargs) -> dict:
-        return {"Items": list(self.items.values())}
-
-
-def test_dynamo_store_key_shapes_and_types():
-    table = FakeTable()
-    store = h.DynamoStore(table)
-    wx = WeatherSnapshot(
-        segment_id="ATN-SIS",
-        fetched_at=NOW,
-        snowfall_cm_next_12h=12.5,
-        snowfall_cm_next_24h=20.0,
-        min_temp_c_next_12h=-7.5,
-    )
-    store.save_weather([wx])
-    item = table.items[("SEG#ATN-SIS", "WX#2026-12-19T10:00:00Z")]
-    assert item["snowfall_cm_next_12h"] == Decimal("12.5")
-    assert item["ttl"] == int((NOW + timedelta(days=3)).timestamp())
-    assert not any(isinstance(v, float) for v in item.values())
-
-    assert not store.seen("abc")
-    store.mark_seen("abc", NOW)
-    assert store.seen("abc") and ("SEEN#abc", "META") in table.items
-
-    assert store.last_weather_trigger("t1", "SOL-ATS") is None
-    store.mark_weather_trigger("t1", "SOL-ATS", NOW)
-    assert store.last_weather_trigger("t1", "SOL-ATS") == NOW
-    assert ("TRIP#t1", "WXTRIG#SOL-ATS") in table.items
-
-    store.save_raw(h.JOBS[0], "{}", NOW)  # no bucket configured: silently skipped
-
-
-def test_dynamo_store_active_trips():
-    table = FakeTable()
-    for trip_id, end in (("live", date(2026, 12, 21)), ("over", date(2026, 12, 1))):
-        trip = Trip(
-            trip_id=trip_id, vehicle="4x4", start_date=date(2026, 11, 28), end_date=end, label="x"
-        )
-        table.put_item(Item={"PK": f"TRIP#{trip_id}", "SK": "META", **trip.model_dump(mode="json")})
-        day = TripDay(
-            trip_id=trip_id, date=date(2026, 12, 20), segment_ids=["DEL-CHD"], activity="x"
-        )
-        table.put_item(
-            Item={"PK": f"TRIP#{trip_id}", "SK": "DAY#2026-12-20", **day.model_dump(mode="json")}
-        )
-    table.put_item(Item={"PK": "SEEN#zzz", "SK": "META", "ttl": 1})
-
-    trips = h.DynamoStore(table).active_trips(NOW)
-    assert [(t.trip_id, [d.trip_id for d in days]) for t, days in trips] == [("live", ["live"])]
+# --- AgentCoreInvoker with fakes -------------------------------------------------------------
 
 
 class FakeAgentCore:

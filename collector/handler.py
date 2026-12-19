@@ -10,35 +10,27 @@ Local runs, from the repo root:
 import argparse
 import json
 import logging
-import os
 import sys
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol, TextIO
 
-from pydantic import BaseModel, TypeAdapter
-
 from collector.feeds import imd, news, openmeteo, sachet
-from shared import keys
 from shared.corridor import IST, SEGMENTS
-from shared.schemas import AgentPayload, FeedItem, Trip, TripDay, WeatherSnapshot
+from shared.schemas import AgentPayload, FeedItem, TripDay, WeatherSnapshot
+from shared.store import LOCAL_DIR, DynamoStore, LocalStore, Store
 
 logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SAMPLES_DIR = REPO_ROOT / "collector" / "tests" / "samples"
-FIXTURES_DIR = REPO_ROOT / "shared" / "fixtures"
-LOCAL_DIR = REPO_ROOT / ".local"
 
 WEATHER_TRIGGER_CM = 5.0  # snowfall in the next 12 h that wakes the agent on its own
 WEATHER_LOOKAHEAD = timedelta(hours=48)  # only for trip days this close
 WEATHER_COOLDOWN = timedelta(hours=6)  # per (trip, segment)
-SEEN_TTL_DAYS = 7
-WXTRIG_TTL_DAYS = 1
 AGENT_ARN_PARAM = "/ppb/agent-runtime-arn"  # must match infra/core_stack.AGENT_ARN_PARAM
 
 
@@ -98,199 +90,6 @@ def raw_key(job: Job, now: datetime) -> str:
     stamp = now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
     suffix = f"-{job.key.removeprefix('news-')}" if job.feed == "news" else ""
     return f"raw/{job.feed}/{stamp}{suffix}.{job.ext}"
-
-
-# --- Stores ------------------------------------------------------------------------------------
-
-
-class Store(Protocol):
-    def seen(self, item_id: str) -> bool: ...
-    def mark_seen(self, item_id: str, now: datetime) -> None: ...
-    def save_weather(self, snapshots: list[WeatherSnapshot]) -> None: ...
-    def save_raw(self, job: Job, body: str, now: datetime) -> None: ...
-    def active_trips(self, now: datetime) -> list[tuple[Trip, list[TripDay]]]: ...
-    def last_weather_trigger(self, trip_id: str, segment_id: str) -> datetime | None: ...
-    def mark_weather_trigger(self, trip_id: str, segment_id: str, at: datetime) -> None: ...
-
-
-def _not_ended(trip: Trip, now: datetime) -> bool:
-    return trip.end_date >= now.astimezone(IST).date()
-
-
-class LocalStore:
-    """JSON-file store for local runs: <root>/state.json and <root>/raw/. Trips default to
-    shared/fixtures/trip.json + trip_days.json."""
-
-    def __init__(
-        self,
-        root: Path = LOCAL_DIR,
-        trips: list[Trip] | None = None,
-        days: list[TripDay] | None = None,
-    ) -> None:
-        self.root = root
-        self.path = root / "state.json"
-        self.trips = trips if trips is not None else [_load_fixture("trip.json", Trip)]
-        self.days = days if days is not None else _load_fixture("trip_days.json", list[TripDay])
-        empty: dict[str, dict[str, Any]] = {"seen": {}, "weather": {}, "weather_triggers": {}}
-        self.state = (
-            json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else empty
-        )
-
-    def _save(self) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self.state, indent=2, sort_keys=True), encoding="utf-8")
-
-    def seen(self, item_id: str) -> bool:
-        return item_id in self.state["seen"]
-
-    def mark_seen(self, item_id: str, now: datetime) -> None:
-        self.state["seen"][item_id] = now.isoformat()
-        self._save()
-
-    def save_weather(self, snapshots: list[WeatherSnapshot]) -> None:
-        for wx in snapshots:  # latest snapshot per segment is enough locally
-            self.state["weather"][wx.segment_id] = wx.model_dump(mode="json")
-        self._save()
-
-    def save_raw(self, job: Job, body: str, now: datetime) -> None:
-        path = self.root / raw_key(job, now)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(body, encoding="utf-8")
-
-    def active_trips(self, now: datetime) -> list[tuple[Trip, list[TripDay]]]:
-        return [
-            (trip, [d for d in self.days if d.trip_id == trip.trip_id])
-            for trip in self.trips
-            if _not_ended(trip, now)
-        ]
-
-    def last_weather_trigger(self, trip_id: str, segment_id: str) -> datetime | None:
-        value = self.state["weather_triggers"].get(f"{trip_id}|{segment_id}")
-        return datetime.fromisoformat(value) if value else None
-
-    def mark_weather_trigger(self, trip_id: str, segment_id: str, at: datetime) -> None:
-        self.state["weather_triggers"][f"{trip_id}|{segment_id}"] = at.isoformat()
-        self._save()
-
-
-def _load_fixture(name: str, model: Any) -> Any:
-    return TypeAdapter(model).validate_json((FIXTURES_DIR / name).read_bytes())
-
-
-def _ddb_item(model: BaseModel) -> dict[str, Any]:
-    """JSON-mode dump with floats as Decimal (boto3's resource API rejects floats)."""
-    return json.loads(model.model_dump_json(), parse_float=Decimal)
-
-
-def _strip_keys(item: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in item.items() if k not in (keys.PK_ATTR, keys.SK_ATTR, keys.TTL_ATTR)}
-
-
-class DynamoStore:
-    """Single-table store (keys from shared.keys) + raw snapshots to S3."""
-
-    def __init__(self, table: Any, s3: Any = None, bucket: str | None = None) -> None:
-        self.table, self.s3, self.bucket = table, s3, bucket
-
-    @classmethod
-    def from_env(cls) -> "DynamoStore":
-        import boto3
-
-        table = boto3.resource("dynamodb").Table(os.environ[keys.TABLE_NAME_ENV])
-        bucket = os.environ.get(keys.BUCKET_ENV)
-        return cls(table, boto3.client("s3") if bucket else None, bucket)
-
-    def _get(self, pk: str, sk: str) -> dict[str, Any] | None:
-        return self.table.get_item(Key={keys.PK_ATTR: pk, keys.SK_ATTR: sk}).get("Item")
-
-    def seen(self, item_id: str) -> bool:
-        return self._get(keys.seen_pk(item_id), keys.meta_sk()) is not None
-
-    def mark_seen(self, item_id: str, now: datetime) -> None:
-        self.table.put_item(
-            Item={
-                keys.PK_ATTR: keys.seen_pk(item_id),
-                keys.SK_ATTR: keys.meta_sk(),
-                keys.TTL_ATTR: keys.ttl_in(SEEN_TTL_DAYS, now=now),
-                "seen_at": now.isoformat(),
-            }
-        )
-
-    def save_weather(self, snapshots: list[WeatherSnapshot]) -> None:
-        with self.table.batch_writer() as batch:
-            for wx in snapshots:
-                batch.put_item(
-                    Item={
-                        keys.PK_ATTR: keys.seg_pk(wx.segment_id),
-                        keys.SK_ATTR: keys.wx_sk(wx.fetched_at),
-                        keys.TTL_ATTR: keys.ttl_in(keys.WX_TTL_DAYS, now=wx.fetched_at),
-                        **_ddb_item(wx),
-                    }
-                )
-
-    def save_raw(self, job: Job, body: str, now: datetime) -> None:
-        if self.s3 is None or not self.bucket:
-            return
-        content_type = "application/json" if job.ext == "json" else "application/xml"
-        self.s3.put_object(
-            Bucket=self.bucket,
-            Key=raw_key(job, now),
-            Body=body.encode("utf-8"),
-            ContentType=content_type,
-        )
-
-    def active_trips(self, now: datetime) -> list[tuple[Trip, list[TripDay]]]:
-        from boto3.dynamodb.conditions import Attr, Key
-
-        metas = self._paginate(
-            self.table.scan,
-            FilterExpression=Attr(keys.SK_ATTR).eq(keys.meta_sk())
-            & Attr(keys.PK_ATTR).begins_with(keys.trip_pk("")),
-        )
-        result = []
-        for item in metas:  # filters re-checked in Python: cheap, and keeps fakes simple
-            if item[keys.SK_ATTR] != keys.meta_sk() or not item[keys.PK_ATTR].startswith("TRIP#"):
-                continue
-            trip = Trip.model_validate(_strip_keys(item))
-            if not _not_ended(trip, now):
-                continue
-            day_items = self._paginate(
-                self.table.query,
-                KeyConditionExpression=Key(keys.PK_ATTR).eq(keys.trip_pk(trip.trip_id))
-                & Key(keys.SK_ATTR).begins_with("DAY#"),
-            )
-            days = [
-                TripDay.model_validate(_strip_keys(d))
-                for d in day_items
-                if d[keys.PK_ATTR] == keys.trip_pk(trip.trip_id)
-                and d[keys.SK_ATTR].startswith("DAY#")
-            ]
-            result.append((trip, sorted(days, key=lambda d: d.date)))
-        return result
-
-    @staticmethod
-    def _paginate(operation: Callable[..., dict[str, Any]], **kwargs: Any) -> list[dict]:
-        items: list[dict] = []
-        while True:
-            page = operation(**kwargs)
-            items.extend(page.get("Items", []))
-            if "LastEvaluatedKey" not in page:
-                return items
-            kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
-
-    def last_weather_trigger(self, trip_id: str, segment_id: str) -> datetime | None:
-        item = self._get(keys.trip_pk(trip_id), keys.wxtrig_sk(segment_id))
-        return datetime.fromisoformat(item["at"]) if item else None
-
-    def mark_weather_trigger(self, trip_id: str, segment_id: str, at: datetime) -> None:
-        self.table.put_item(
-            Item={
-                keys.PK_ATTR: keys.trip_pk(trip_id),
-                keys.SK_ATTR: keys.wxtrig_sk(segment_id),
-                keys.TTL_ATTR: keys.ttl_in(WXTRIG_TTL_DAYS, now=at),
-                "at": at.isoformat(),
-            }
-        )
 
 
 # --- Invokers ----------------------------------------------------------------------------------
@@ -389,7 +188,7 @@ def run_tick(
             stats["errors"].append(f"{job.key}: {exc!r}"[:300])
             continue
         try:  # keep the raw doc even if parsing fails: that's when it's most useful
-            store.save_raw(job, raw, now)
+            store.save_raw(raw_key(job, now), raw)
         except Exception:
             logger.exception("feed %s: saving raw snapshot failed", job.key)
         try:
