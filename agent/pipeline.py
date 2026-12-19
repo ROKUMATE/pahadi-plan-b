@@ -314,9 +314,9 @@ def _source(raw: str, item: FeedItem) -> str:
 def to_road_signals(
     item: FeedItem, result: ExtractionResult, now: datetime
 ) -> tuple[list[RoadSignal], int]:
-    """Validate the model's signals: drop any with an unknown segment id, force source_type
-    from the feed, fall back to item.published for a missing/odd reported_at, keep evidence to
-    one line. Returns (signals, dropped)."""
+    """Validate the model's signals: drop any with an unknown segment id or older than
+    SIGNAL_LOOKBACK, force source_type from the feed, fall back to item.published for a
+    missing/odd reported_at, keep evidence to one line. Returns (signals, dropped)."""
     if not result.is_road_status_report:
         return [], 0
     kept: list[RoadSignal] = []
@@ -324,7 +324,13 @@ def to_road_signals(
     for raw in result.signals:
         segs = list(dict.fromkeys(s.strip().upper() for s in raw.segment_ids))
         evidence = _one_line(raw.evidence, EVIDENCE_MAX_CHARS)
-        if not segs or any(s not in SEGMENT_BY_ID for s in segs) or not evidence:
+        reported_at = _reported_at(raw.reported_at, item, now)
+        if (
+            not segs
+            or any(s not in SEGMENT_BY_ID for s in segs)
+            or not evidence
+            or reported_at < now - SIGNAL_LOOKBACK  # stale: scoring would ignore it anyway
+        ):
             dropped += 1
             continue
         if item.feed in ("sachet", "imd"):
@@ -335,7 +341,7 @@ def to_road_signals(
             RoadSignal(
                 segment_ids=sorted(segs, key=_SEGMENT_ORDER.__getitem__),
                 status=raw.status,
-                reported_at=_reported_at(raw.reported_at, item, now),
+                reported_at=reported_at,
                 fetched_at=now,
                 source=_source(raw.source, item),
                 source_type=source_type,
@@ -536,9 +542,23 @@ def run(
         report.errors.append(f"unknown trip {payload.trip_id!r}")
         return report
 
-    # EXTRACT
+    # EXTRACT. Items published before the lookback can't affect scoring: skip them without a
+    # model call (the model is not reliable at noticing that an article is old).
     t = time.perf_counter()
-    items = select_items(payload.new_items)
+    cutoff = now - SIGNAL_LOOKBACK
+    for item in payload.new_items:
+        if item.published < cutoff:
+            reason = f"published {item.published:%Y-%m-%d}, older than 48 h: skipped, no model call"
+            report.items.append(
+                ItemOutcome(
+                    item_id=item.item_id,
+                    feed=item.feed,
+                    title=item.title[:120],
+                    is_report=False,
+                    reason=reason,
+                )
+            )
+    items = select_items([i for i in payload.new_items if i.published >= cutoff])
     report.items_considered = len(items)
     signals: list[RoadSignal] = []
     for item in items:

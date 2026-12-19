@@ -2,8 +2,11 @@
 
     RUN_LIVE=1 AWS_PROFILE=... pytest agent/tests/test_live_eval.py -q
 
-Six hand-written items, one expectation each; the pass count is the score. Each test prints one
-result line (verdict, statuses, segments, tokens, latency) even under -q.
+Six hand-written items, one expectation each; the pass count is the score. A pass is judged on
+what the pipeline keeps after to_road_signals (the deterministic guards included); report= in
+the printed line is the model's own verdict. pipeline.run would skip the 2024 item before any
+model call; it is still sent here to see what the model says. Each test prints one result line
+(verdict, statuses, segments, tokens, latency) even under -q.
 """
 
 import os

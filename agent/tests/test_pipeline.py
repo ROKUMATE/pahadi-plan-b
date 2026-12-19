@@ -375,3 +375,26 @@ def test_plan_context_is_plain_words_with_safe_stops(store):
     assert "1.0 h ago" in report
     text = str(ctx)
     assert "restricted_4x4" not in text and "SOL-ATS" not in text
+
+
+def test_old_items_are_skipped_without_a_model_call(store):
+    extract = FakeExtract({CLOSURE: CLOSURE_RESULT})
+    old = item(CLOSURE, minutes_ago=49 * 60)
+    report = run(store, [old], extract=extract)
+    assert extract.calls == [] and report.items_considered == 0 and report.signals_saved == 0
+    (outcome,) = report.items
+    assert outcome.is_report is False and "older than 48 h" in outcome.reason
+    assert not report.alerted
+
+
+def test_stale_signals_are_dropped():
+    result = p.ExtractionResult(
+        is_road_status_report=True,
+        reason="r",
+        signals=[
+            sig(["ATN-SIS"], reported_at="2024-01-06T11:00:00+05:30"),
+            sig(["SOL-ATS"], reported_at="2026-12-19T14:30:00+05:30"),
+        ],
+    )
+    kept, dropped = p.to_road_signals(item("x", minutes_ago=30), result, NOW)
+    assert [s.segment_ids for s in kept] == [["SOL-ATS"]] and dropped == 1
