@@ -13,12 +13,12 @@ hotel) is only a draft until a human taps "approve" in Telegram.
 
 ## 2. Deployed architecture (us-east-1, 4 CDK stacks in `infra/`)
 
-| Stack          | What                                                                                                                                     |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `PpbCore`      | DynamoDB single table (PK/SK, ttl), S3 bucket, secrets `ppb/telegram-bot-token` (set by hand) and `ppb/telegram-webhook-secret` (generated) |
+| Stack          | What                                                                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PpbCore`      | DynamoDB single table (PK/SK, ttl), S3 bucket, secrets `ppb/telegram-bot-token` (set by hand) and `ppb/telegram-webhook-secret` (generated)        |
 | `PpbAgent`     | arm64 container from `agent/Dockerfile` as an AgentCore Runtime (`aws_bedrockagentcore.CfnRuntime`, L1), role, ARN in SSM `/ppb/agent-runtime-arn` |
-| `PpbCollector` | Lambda (py3.12 arm64, 3 min, 512 MB) + EventBridge Scheduler `rate(30 minutes)`, context flag `scheduleEnabled` (default true)           |
-| `PpbApi`       | HTTP API + Lambda (`api.handler.handler`), CORS `*`, stage throttle 5 rps / burst 10                                                      |
+| `PpbCollector` | Lambda (py3.12 arm64, 3 min, 512 MB) + EventBridge Scheduler `rate(30 minutes)`, context flag `scheduleEnabled` (default true)                     |
+| `PpbApi`       | HTTP API + Lambda (`api.handler.handler`), CORS `*`, stage throttle 5 rps / burst 10                                                               |
 
 Flow:
 
@@ -47,7 +47,7 @@ Flow:
 - API: `https://ehhj62xyke.execute-api.us-east-1.amazonaws.com` (`/trips`, `/trips/{id}`,
   `/trips/{id}/timeline`, `/replay`, `/telegram/webhook`). Demo trip id: `fam-manali-dec26`.
 - Stack outputs: `aws cloudformation describe-stacks --stack-name PpbApi --region us-east-1
-  --query 'Stacks[0].Outputs'` (also `PpbCore`, `PpbAgent`, `PpbCollector`). Logs: collector
+--query 'Stacks[0].Outputs'` (also `PpbCore`, `PpbAgent`, `PpbCollector`). Logs: collector
   `PpbCollector-Logs…`, API `PpbApi-Logs…`, agent `/aws/bedrock-agentcore/runtimes/ppb_agent-…-DEFAULT`.
 - **Pause the 30-minute tick** (it spends Bedrock tokens):
   `cd infra && npx -y aws-cdk@2 deploy PpbCollector --exclusively -c scheduleEnabled=false`
@@ -64,10 +64,10 @@ Flow:
   profile region is `ap-south-1`: never rely on it. `shared/tests/test_region.py` guards this.
 - **Credentials**: `AWS_PROFILE=ppb` (IAM user, AdministratorAccess), never root.
 - **Models: Nova only** (Sonnet is unavailable): `EXTRACT_MODEL_ID` = `us.amazon.nova-2-lite-v1:0`,
-  `PLAN_MODEL_ID` = `us.amazon.nova-pro-v1:0`, both env-swappable. No temperature tuning needed.
+  `PLAN_MODEL_ID` = `us.amazon.nova-pro-v1:0`, both env-swappable.
 - **Never store article text.** Evidence is a one-line paraphrase (≤ 200 chars). Replay items are
   written in our own words. `read_article` output is untrusted and never persisted.
-- **The hotel draft is a rule, not an LLM choice**: a Draft is created iff a *future* day's planned
+- **The hotel draft is a rule, not an LLM choice**: a Draft is created iff a _future_ day's planned
   activity uses a segment that is red in this decision. The LLM only words it (template if it returns
   None or codes). The agent never sends to third parties.
 - **Alert text** has no internal codes (`restricted_4x4`, `one_way`, segment ids, "2wd"), no
