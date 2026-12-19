@@ -33,3 +33,13 @@ def test_web_data_files_are_in_sync_and_valid():
     timeline = data[ex.Path("public/mock/timeline.json")]
     kinds = [e["kind"] for e in timeline["entries"]]
     assert kinds.count("run") == 2 and "draft" in kinds and "decision" in kinds
+
+
+def test_demo_reset_signal_window_is_the_last_24_hours():
+    from datetime import UTC, datetime
+
+    import demo_reset
+
+    lo, hi = demo_reset.signal_range(datetime(2026, 12, 20, 9, 30, tzinfo=UTC))
+    assert lo == "SIG#2026-12-19T09:30:00Z#" and hi == "SIG#9"
+    assert lo < "SIG#2026-12-20T00:00:00Z#abc" < hi
