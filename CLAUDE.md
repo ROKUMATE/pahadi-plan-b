@@ -1,7 +1,7 @@
 # CLAUDE.md: Pahadi Plan B
 
 Read this first. It is the handoff context for a new session. README.md has setup detail,
-`docs/api.md` the HTTP contract, `prmpts.md` the remaining prompts (P5–P7).
+`docs/api.md` the HTTP contract, `prmpts.md` the remaining prompts (P6–P7).
 
 ## 1. What this is
 
@@ -45,7 +45,12 @@ Flow:
 ## 3. Live facts
 
 - API: `https://ehhj62xyke.execute-api.us-east-1.amazonaws.com` (`/trips`, `/trips/{id}`,
-  `/trips/{id}/timeline`, `/replay`, `/telegram/webhook`). Demo trip id: `fam-manali-dec26`.
+  `/trips/parse`, `/trips/{id}/timeline`, `/replay`, `/telegram/webhook`). Demo trip id:
+  `fam-manali-dec26`.
+- **Web app (Amplify Hosting, manual deploy)**: `https://main.d1prw1jj8bmdmo.amplifyapp.com`
+  (app `pahadi-plan-b-web`, branch `main`). Redeploy with `scripts/deploy_web.sh`. The API's CORS
+  allows only that origin and `http://localhost:5173`: **pass `-c webOrigin=<that url>` on every
+  `PpbApi` deploy**, or CORS falls back to `*`.
 - Stack outputs: `aws cloudformation describe-stacks --stack-name PpbApi --region us-east-1
 --query 'Stacks[0].Outputs'` (also `PpbCore`, `PpbAgent`, `PpbCollector`). Logs: collector
   `PpbCollector-Logs…`, API `PpbApi-Logs…`, agent `/aws/bedrock-agentcore/runtimes/ppb_agent-…-DEFAULT`.
@@ -130,15 +135,23 @@ Local state is `.local/` (gitignored). Imports are absolute from the repo root; 
 ## 8. Status and next
 
 Done and deployed (P4): polish, API, replay mode, infra, scripts. Smoke-tested live: replay →
-Telegram alert → ack → approve → SES email received; draft flipped to SENT. `main` = `origin/main`.
+Telegram alert → ack → approve → SES email received; draft flipped to SENT.
+
+Done and deployed (P5, branch `a/web`, not yet merged or pushed): Plan B only names places
+reachable over clear road (`agent/places.py`, retry then template); one `RunRecord` per agent run
+and a merged timeline API; `POST /trips/parse`; the React app in `web/` (see `web/README.md`) on
+Amplify; `scripts/deploy_web.sh`, `scripts/export_web_data.py` (corridor and mock data),
+`scripts/screenshots.py`; screenshots in `docs/screenshots/`.
 
 Next (see `prmpts.md`):
 
-- **P5**: fix Plan B suggesting Solang Nala when MNL-SOL is amber; a parse endpoint (itinerary →
-  trip); React dashboard in `web/` (Vite, mobile-friendly); Amplify manual deploy.
-- **P6**: demo reset, `docs/architecture.md`, `docs/writeup.md`, shot list.
+- **P6**: demo reset (a replay on unchanged state sends no alert; today that means deleting the
+  trip's `DECISION#`/`RUN#`/`DRAFT#` items and re-seeding, plus a baseline "quiet" state for the
+  video), `docs/architecture.md`, `docs/writeup.md`, shot list.
 - **P7**: final check before submission.
 
 Known gaps: no auth on `/replay` and the webhook (only throttling); SES sandbox with a personal
 sender; the `read_article` browser tool is enabled in the runtime (`USE_BROWSER=true`) but not yet
-exercised in the cloud; `docs/architecture.md` and `docs/writeup.md` are skeletons; `web/` is empty.
+exercised in the cloud; `docs/architecture.md` and `docs/writeup.md` are skeletons. The cloud Plan B often falls back to the
+template now (the model names a blocked place twice); the parser is Nova 2 Lite on a prompt only, so
+the user confirms its days on `/setup`.
