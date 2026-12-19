@@ -93,6 +93,13 @@ def test_two_bad_answers_raise_parse_error(reply):
     assert len(client.calls) == 2
 
 
+def test_no_itinerary_answer_is_422_without_a_retry():
+    client = FakeBedrock('{"error": "no itinerary found"}')
+    with pytest.raises(ParseError, match="no itinerary found in that text"):
+        parse_itinerary(client, "hello there", TODAY)
+    assert len(client.calls) == 1
+
+
 def test_dates_far_from_today_are_rejected():
     old = {**GOOD, "days": [{**GOOD["days"][0], "date": "2024-12-26"}]}
     client = FakeBedrock(json.dumps(old), json.dumps(GOOD))
