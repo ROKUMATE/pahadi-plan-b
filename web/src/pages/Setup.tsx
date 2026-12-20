@@ -7,21 +7,29 @@ import {
   ClipboardPaste,
   LoaderCircle,
   Mail,
+  MapPinOff,
   Plus,
   Radar,
   ShieldCheck,
   Trash2,
+  TriangleAlert,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { createTrip, parseItinerary } from "../api";
+import {
+  NotCoveredError,
+  createTrip,
+  getEmailStatus,
+  parseItinerary,
+} from "../api";
+import { DEMO_TRIP } from "../components/Shell";
 import Snow from "../components/Snow";
 import { Button, Card, Eyebrow, Skeleton } from "../components/ui";
 import { SEGMENTS, toggleSegment } from "../lib/corridor";
 import { fmtDay, plural } from "../lib/format";
-import type { ParsedDay, Vehicle } from "../types";
+import type { Coverage, EmailStatus, ParsedDay, Vehicle } from "../types";
 
 export const SAMPLE =
   "Dec 26 drive Delhi to Manali, 27 Sissu snow day, 28 Solang, 29 back to Delhi";
@@ -35,8 +43,9 @@ export function checkDays(days: ParsedDay[]): string | null {
   if (dates.some((d) => !d)) return "Every day needs a date.";
   if (new Set(dates).size !== dates.length)
     return "Two days share a date. Each date can be used once.";
-  if (days.some((d) => d.segment_ids.length === 0))
-    return "Pick at least one road segment for every day.";
+  // A day with no road segment is fine (not on a monitored route), but the trip needs one.
+  if (days.every((d) => d.segment_ids.length === 0))
+    return "Pick at least one road segment on one day.";
   if (days.some((d) => !d.activity.trim()))
     return "Give every day a short activity.";
   return null;
@@ -90,6 +99,62 @@ function Stepper({ step }: { step: number }) {
         );
       })}
     </ol>
+  );
+}
+
+export const SES_DEMO_NOTE =
+  "Demo mode: AWS SES only sends to verified addresses, so the hotel email won't be sent. Use a verified address for the demo.";
+
+/** Shown when none of the itinerary is on the Delhi–Manali–Atal Tunnel–Lahaul corridor. */
+function NotCovered({
+  message,
+  places,
+  onEdit,
+  onDemo,
+}: {
+  message: string;
+  places: string[];
+  onEdit: () => void;
+  onDemo: () => void;
+}) {
+  return (
+    <Card className="mt-4 p-6" role="status" data-testid="not-covered">
+      <div className="flex items-start gap-4">
+        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-watch/10 text-watch ring-1 ring-watch/30">
+          <MapPinOff size={20} aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="font-display text-[26px] leading-tight">
+            This route isn’t covered yet
+          </h2>
+          <p className="mt-2 text-[14px] leading-relaxed text-snow/90">
+            {message}
+          </p>
+          {places.length > 0 && (
+            <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
+              Places we found:
+              {places.map((p) => (
+                <span
+                  key={p}
+                  className="rounded-full px-2.5 py-0.5 text-snow/90 ring-1 ring-inset ring-line-strong"
+                >
+                  {p}
+                </span>
+              ))}
+            </p>
+          )}
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Button onClick={onDemo}>
+              <Radar size={15} aria-hidden="true" />
+              Try the demo trip
+            </Button>
+            <Button variant="secondary" onClick={onEdit}>
+              Edit my text
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -189,6 +254,13 @@ export default function Setup() {
   const [text, setText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [notCovered, setNotCovered] = useState<NotCoveredError | null>(null);
+  const [coverage, setCoverage] = useState<Coverage>("full");
+  // The last answer, tagged with the address it was for: a stale answer never shows.
+  const [checked, setChecked] = useState<{
+    address: string;
+    status: EmailStatus;
+  } | null>(null);
   const [days, setDays] = useState<ParsedDay[]>([]);
   const [tripLabel, setTripLabel] = useState("");
   const [vehicle, setVehicle] = useState<Vehicle>("2wd");
@@ -204,21 +276,45 @@ export default function Setup() {
   const parse = async () => {
     setParsing(true);
     setParseError(null);
+    setNotCovered(null);
     try {
       const result = await parseItinerary(text);
+      setCoverage(result.coverage ?? "full");
       setDays(result.days);
       setTripLabel(result.label);
       setVehicle(result.vehicle ?? "2wd");
       setVehicleKnown(result.vehicle !== null);
       setStep(1);
     } catch (e) {
-      setParseError(
-        e instanceof Error ? e.message : "Could not read that itinerary.",
-      );
+      if (e instanceof NotCoveredError) setNotCovered(e);
+      else
+        setParseError(
+          e instanceof Error ? e.message : "Could not read that itinerary.",
+        );
     } finally {
       setParsing(false);
     }
   };
+
+  // Is the hotel address a verified SES identity? Checked as the user types (debounced).
+  // Read-only: nothing is ever sent or verified from here.
+  useEffect(() => {
+    const address = hotel.trim();
+    if (!address || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      getEmailStatus(address)
+        .then((status) => !stale && setChecked({ address, status }))
+        .catch(() => !stale && setChecked({ address, status: "unknown" }));
+    }, 600);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [hotel]);
+
+  const emailStatus =
+    checked && checked.address === hotel.trim() ? checked.status : null;
 
   const update = (i: number, patch: Partial<ParsedDay>) =>
     setDays((cur) => cur.map((d, j) => (j === i ? { ...d, ...patch } : d)));
@@ -322,6 +418,14 @@ export default function Setup() {
                   </div>
                 )}
               </Card>
+              {notCovered && (
+                <NotCovered
+                  message={notCovered.message}
+                  places={notCovered.places}
+                  onEdit={() => setNotCovered(null)}
+                  onDemo={() => navigate(`/trip/${DEMO_TRIP}`)}
+                />
+              )}
               {parsing && (
                 <div className="mt-4 space-y-3" aria-hidden="true">
                   {[0, 1, 2].map((i) => (
@@ -343,8 +447,32 @@ export default function Setup() {
               className="grid gap-5 lg:grid-cols-[1fr_320px]"
             >
               <div className="space-y-3">
+                {coverage === "partial" && (
+                  <p
+                    role="status"
+                    className="flex items-start gap-2 rounded-control border border-watch/30 bg-watch/10 px-3 py-2 text-[13px] text-snow/90"
+                  >
+                    <TriangleAlert
+                      size={15}
+                      className="mt-0.5 shrink-0 text-watch"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {plural(
+                        days.filter((d) => d.segment_ids.length > 0).length,
+                        "day",
+                      )}{" "}
+                      of {days.length} are on the monitored corridor. The rest
+                      are kept in your plan, greyed out, and aren’t watched.
+                    </span>
+                  </p>
+                )}
                 {days.map((day, i) => (
-                  <Card key={i} className="p-4">
+                  <Card
+                    key={i}
+                    className={`p-4 ${day.segment_ids.length === 0 ? "opacity-60" : ""}`}
+                    data-unmonitored={day.segment_ids.length === 0}
+                  >
                     <div className="grid gap-3 sm:grid-cols-[170px_1fr_auto] sm:items-end">
                       <div>
                         <label className={label} htmlFor={`date-${i}`}>
@@ -386,6 +514,11 @@ export default function Setup() {
                     <fieldset className="mt-3">
                       <legend className="mb-2 text-[12px] font-medium text-muted">
                         Roads driven this day
+                        {day.segment_ids.length === 0 && (
+                          <span className="ml-2 font-normal text-watch">
+                            {day.note || "Not on a monitored route"}
+                          </span>
+                        )}
                       </legend>
                       <div className="flex flex-wrap gap-1.5">
                         {SEGMENTS.map((seg) => {
@@ -512,9 +645,19 @@ export default function Setup() {
                       onChange={(e) => setHotel(e.target.value)}
                       className={field}
                     />
-                    <p className="mt-1.5 text-[12px] text-muted">
-                      Only used after you approve a request.
-                    </p>
+                    {emailStatus === "unverified" ? (
+                      <p
+                        role="status"
+                        data-testid="ses-demo-note"
+                        className="mt-1.5 text-[12px] leading-snug text-watch"
+                      >
+                        {SES_DEMO_NOTE}
+                      </p>
+                    ) : (
+                      <p className="mt-1.5 text-[12px] text-muted">
+                        Only used after you approve a request.
+                      </p>
+                    )}
                   </div>
                   {problem && <ErrorNote>{problem}</ErrorNote>}
                   <div className="flex gap-2 pt-1">
@@ -574,7 +717,9 @@ export default function Setup() {
                         [
                           Mail,
                           hotel.trim()
-                            ? "Hotel requests wait for your tap before sending"
+                            ? emailStatus === "unverified"
+                              ? "Hotel email won't send: address not verified (demo mode)"
+                              : "Hotel requests wait for your tap before sending"
                             : "No hotel email: requests go to the demo inbox",
                         ],
                       ].map(([Icon, text]) => {

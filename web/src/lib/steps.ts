@@ -5,6 +5,7 @@ const DRAFT_STEP: Record<DraftStatus, string> = {
   PENDING: "hotel request waiting for approval",
   SENT: "hotel request sent after approval",
   IGNORED: "hotel request ignored",
+  FAILED: "hotel request could not be sent",
 };
 
 /** What one agent run did, in plain words, as the steps shown on the timeline. */
@@ -61,6 +62,7 @@ const DRAFT_ITEM: Record<DraftStatus, string> = {
   PENDING: "Hotel request drafted, waiting for your approval",
   SENT: "Hotel request sent after your approval",
   IGNORED: "Hotel request ignored",
+  FAILED: "Hotel request could not be sent (address not verified in demo mode)",
 };
 
 /** The same run as ``runSteps``, split one action per row for the timeline's stepper. */

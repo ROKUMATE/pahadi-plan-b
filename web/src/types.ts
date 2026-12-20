@@ -1,6 +1,6 @@
 export type Band = "green" | "amber" | "red";
 export type Vehicle = "2wd" | "4x4";
-export type DraftStatus = "PENDING" | "SENT" | "IGNORED";
+export type DraftStatus = "PENDING" | "SENT" | "IGNORED" | "FAILED";
 
 export interface Trip {
   trip_id: string;
@@ -38,6 +38,7 @@ export interface Draft {
   body: string;
   status: DraftStatus;
   created_at: string;
+  status_reason?: string | null;
 }
 
 export interface RunRecord {
@@ -78,15 +79,24 @@ export interface TimelineResponse {
 
 export interface ParsedDay {
   date: string;
-  segment_ids: string[];
+  segment_ids: string[]; // [] = not on a monitored route
   activity: string;
+  places?: string[];
+  note?: string | null;
 }
+
+export type Coverage = "full" | "partial" | "none";
 
 export interface ParsedItinerary {
   label: string;
   vehicle: Vehicle | null;
   days: ParsedDay[];
+  coverage?: Coverage;
+  places?: string[];
 }
+
+/** "verified": SES will send to it. "unverified": sandbox mode would reject it. */
+export type EmailStatus = "verified" | "unverified" | "invalid" | "unknown";
 
 export interface NewTrip {
   label: string;

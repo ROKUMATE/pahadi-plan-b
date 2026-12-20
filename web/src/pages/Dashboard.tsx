@@ -19,7 +19,7 @@ import Toast from "../components/Toast";
 import TripMap from "../components/TripMap";
 import { Button, Card, LinkButton, Pill, Skeleton } from "../components/ui";
 import { BAND_COLOR, BAND_LABEL, BAND_TEXT, bandCounts } from "../lib/bands";
-import { SEGMENTS } from "../lib/corridor";
+import { usedSegmentIds } from "../lib/corridor";
 import { buildFeed, latestRunAt } from "../lib/feed";
 import { fmtDay } from "../lib/format";
 import { since } from "../lib/tick";
@@ -49,12 +49,18 @@ function LastChecked({ at }: { at: number }) {
 function StatStrip({
   decision,
   lastAt,
+  used,
 }: {
   decision: Decision | null;
   lastAt: number;
+  used: ReadonlySet<string>;
 }) {
-  const counts = bandCounts(decision?.bands ?? {});
-  const unscored = SEGMENTS.length - Object.keys(decision?.bands ?? {}).length;
+  // Only the roads this trip uses: the decision scores the whole corridor.
+  const mine = Object.fromEntries(
+    Object.entries(decision?.bands ?? {}).filter(([id]) => used.has(id)),
+  );
+  const counts = bandCounts(mine);
+  const unscored = used.size - Object.keys(mine).length;
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {(["green", "amber", "red"] as Band[]).map((band) => {
@@ -312,6 +318,7 @@ export default function Dashboard() {
   if (!data) return null;
 
   const { trip, days, latest_decision: decision } = data;
+  const used = usedSegmentIds(days);
   const latestRun = entries.find((e) => e.kind === "run");
   const pulse =
     landed || (latestRun?.kind === "run" && latestRun.trigger === "replay");
@@ -352,7 +359,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <StatStrip decision={decision} lastAt={lastAt} />
+      <StatStrip decision={decision} lastAt={lastAt} used={used} />
 
       {(error || hint) && (
         <p
@@ -373,7 +380,7 @@ export default function Dashboard() {
           className="flex min-h-0 flex-col gap-3"
         >
           <div className="h-[340px] min-h-0 lg:h-auto lg:flex-1">
-            <TripMap decision={decision} pulse={pulse} />
+            <TripMap decision={decision} pulse={pulse} used={used} />
           </div>
           <DayStrip days={days} decision={decision} />
         </section>

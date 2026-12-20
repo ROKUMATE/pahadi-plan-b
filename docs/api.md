@@ -40,21 +40,39 @@ The web app reads it as `VITE_API_URL`.
 ```
 
 - `vehicle` is `2wd` or `4x4`, and `segment_ids` are corridor ids (`shared/corridor.py`), in
-  driving order.
+  driving order. A day may have `"segment_ids": []`: it is stored and shown but not on a monitored
+  route, so nothing is watched for it. At least one day needs a segment, or the call is `422`.
 - `chat_id` and `hotel_email` are optional.
 - Day dates must be distinct and on or after `start_date`; `end_date` is the last day.
-- On success it returns `201` with `{"trip": Trip, "days": [TripDay]}`. The server generates
-  `trip_id`, e.g. `family-winter-trip-3f9a1c`.
+- On success it returns `201` with `{"trip": Trip, "days": [TripDay], "hotel_email_status"}`. The
+  server generates `trip_id`, e.g. `family-winter-trip-3f9a1c`. `hotel_email_status` is `null`
+  (no email), `"verified"`, `"unverified"` (SES sandbox would reject it: see `GET /email-status`)
+  or `"unknown"` (SES could not be asked; the trip is still created).
+
+`GET /email-status?address=<email>`: is the address a verified SES identity (or on a verified
+domain)? `200 {"status": "verified" | "unverified" | "invalid" | "unknown"}`. Read-only
+(`ses:GetEmailIdentity`): it never sends mail or starts a verification. In sandbox mode SES only
+sends to verified addresses, so the wizard warns about an `unverified` hotel email.
 
 `POST /trips/parse`: body `{"text": "<pasted itinerary>"}` (1–4000 characters).
 
 - A Bedrock Converse call on `EXTRACT_MODEL_ID` reads the text and returns a proposal. It **never
   creates a trip**: show it to the user, let them edit it, then send it to `POST /trips`.
-- `200` body: `{"label", "vehicle": "2wd" | "4x4" | null, "days": [{"date", "segment_ids",
-"activity"}]}`. Days are sorted by date and use real corridor ids. `vehicle` is `null` unless the
-  text says what they drive.
+- `200` body: `{"label", "vehicle": "2wd" | "4x4" | null, "coverage": "full" | "partial" |
+"none", "places": [...], "days": [{"date", "places", "segment_ids", "note", "activity"}]}`. Days
+  are sorted by date and use real corridor ids. `vehicle` is `null` unless the text says what they
+  drive.
+- **Coverage is checked in code, not trusted to the model.** A place counts only if it is in the
+  pasted text. A day keeps only the segments its own corridor places allow (every segment between
+  the first and last place named that day; for one place, the road into it, plus earlier roads in a
+  chain that starts at a place the trip names). A day with no corridor place gets
+  `"segment_ids": []` and `"note": "Not on a monitored route"`. `coverage` is `full` (every day
+  monitored), `partial` (some) or `none`.
 - The answer is validated (corridor ids, distinct dates, dates near today); on a problem the model
   gets one retry with the errors listed.
+- `coverage: "none"` is `422 {"error": "Pahadi Plan B currently watches the Delhi–Manali–Atal
+Tunnel–Lahaul corridor. Your route (Gwalior, Dehradun, Mussoorie) isn't covered yet.", "details":
+{"coverage": "none", "places": [...]}}`.
 - Errors: `400` for a bad or empty body or text over 4000 characters, `422 {"error": "could not
 read that itinerary (...)"}` when the answer is still invalid, `502` when Bedrock is unavailable.
 
@@ -108,6 +126,12 @@ change their status:
 | `PENDING` | waiting for the family                               |
 | `SENT`    | approved and emailed through SES from `SENDER_EMAIL` |
 | `IGNORED` | dismissed                                            |
+| `FAILED`  | SES refused it; `status_reason` says why             |
+
+In SES sandbox mode only verified addresses can receive mail. Approving a draft addressed to an
+unverified one marks it `FAILED` (`status_reason: "this address isn't verified in demo mode"`), edits
+the Telegram message to "⚠️ Couldn't send: this address isn't verified in demo mode" and shows
+FAILED with the reason in the dashboard timeline. Tapping approve again does nothing.
 
 A draft addressed to the placeholder `hotel@example.com` goes to `DEMO_HOTEL_EMAIL` instead.
 

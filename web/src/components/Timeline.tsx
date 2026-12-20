@@ -83,6 +83,11 @@ const DRAFT: Record<
     icon: X,
     tone: "text-muted bg-white/[0.04] ring-line-strong",
   },
+  FAILED: {
+    label: "Failed",
+    icon: TriangleAlert,
+    tone: "text-blocked bg-blocked/10 ring-blocked/30",
+  },
 };
 
 const IST = "Asia/Kolkata";
@@ -173,6 +178,11 @@ function DraftRow({ draft }: { draft: Draft }) {
         </span>
       </span>
       <Badge {...badge} />
+      {draft.status === "FAILED" && draft.status_reason && (
+        <p className="basis-full text-[12px] text-[#fda4af]">
+          Couldn’t send: {draft.status_reason}
+        </p>
+      )}
     </div>
   );
 }

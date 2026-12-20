@@ -102,6 +102,10 @@ Flow:
 - `RunRecord.plan_notes` (up to 4 lines, each at most 160 chars; owner-approved): why the model's
   Plan B was rejected, shown in the dashboard's "why". `PpbAgent` and `PpbApi` must be deployed
   together after a schema change (`extra="forbid"`).
+- `shared/schemas.py` (owner-requested, 20 Dec): `Draft.status` gains `"FAILED"` and `Draft.status_reason`
+  (`str | None`, at most 200 chars), set by `Store.set_draft_status(..., reason=...)`.
+  `TripDay.segment_ids` may now be empty (a day off the monitored route). Deploy `PpbAgent`,
+  `PpbCollector` and `PpbApi` together after this change (`extra="forbid"`).
 - `RunReport` (`agent/pipeline.py`) is still the runtime's return value; `RunRecord` is its stored form.
 
 ## 6. Dev commands
@@ -182,6 +186,12 @@ Next (see `prmpts.md`, local file):
 - Re-shoot `docs/screenshots/` with `scripts/screenshots.py` if you want them to show the newer
   Plan B wording (the current ones show the older template text).
 - **P7**: final check before submission (feature freeze 6 pm IST Sun 20 Dec).
+
+Done (fixes, branch `a/fixes`): the itinerary parser checks coverage in code (`api/parse.py::ground`,
+`shared/corridor.py::allowed_segment_ids`): Gwalior/Mussoorie text is `422` "not covered yet", a
+partly covered text is accepted with unmonitored days (greyed in the wizard, not drawn on the
+dashboard map). SES: `GET /email-status`, `hotel_email_status` on trip create, FAILED drafts with a
+reason when SES rejects an unverified address (Telegram message, dashboard timeline).
 
 Known gaps: AgentCore Browser is off (above); no auth on `/replay` and the webhook (only throttling); SES sandbox with a personal
 sender; the guardrail "why" line only appears when the model's Plan B was rejected (the live replays on

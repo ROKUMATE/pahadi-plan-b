@@ -1,4 +1,5 @@
 import type {
+  EmailStatus,
   NewTrip,
   ParsedItinerary,
   TimelineResponse,
@@ -14,9 +15,20 @@ export const MOCK = BASE === "";
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  details: unknown;
+  constructor(status: number, message: string, details?: unknown) {
     super(message);
     this.status = status;
+    this.details = details;
+  }
+}
+
+/** The 422 for an itinerary with no day on the monitored corridor. */
+export class NotCoveredError extends ApiError {
+  places: string[];
+  constructor(message: string, places: string[]) {
+    super(422, message, { coverage: "none", places });
+    this.places = places;
   }
 }
 
@@ -41,10 +53,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const text = await response.text();
   const body = parseJson(text);
   if (!response.ok) {
-    const message =
-      (body as { error?: string } | null)?.error ??
-      `The server answered ${response.status}.`;
-    throw new ApiError(response.status, message);
+    const parsed = body as { error?: string; details?: unknown } | null;
+    const message = parsed?.error ?? `The server answered ${response.status}.`;
+    throw new ApiError(response.status, message, parsed?.details);
   }
   return body as T;
 }
@@ -82,14 +93,43 @@ export async function postReplay(tripId: string): Promise<void> {
 export async function parseItinerary(text: string): Promise<ParsedItinerary> {
   if (MOCK) {
     await pause(600);
+    if (/gwalior|dehradun|mussoorie/i.test(text))
+      throw new NotCoveredError(
+        "Pahadi Plan B currently watches the Delhi–Manali–Atal Tunnel–Lahaul corridor. Your route (Gwalior, Dehradun, Mussoorie) isn't covered yet.",
+        ["Gwalior", "Dehradun", "Mussoorie"],
+      );
     return mock("parse");
   }
-  return request(`${BASE}/trips/parse`, json({ text }));
+  try {
+    return await request(`${BASE}/trips/parse`, json({ text }));
+  } catch (e) {
+    const d =
+      e instanceof ApiError
+        ? (e.details as { coverage?: string; places?: string[] } | undefined)
+        : undefined;
+    if (e instanceof ApiError && e.status === 422 && d?.coverage === "none")
+      throw new NotCoveredError(e.message, d.places ?? []);
+    throw e;
+  }
 }
 
-export async function createTrip(
-  trip: NewTrip,
-): Promise<{ trip: Trip; days: TripDay[] }> {
+/** Is the address a verified SES identity? Read-only: it never sends or verifies anything. */
+export async function getEmailStatus(address: string): Promise<EmailStatus> {
+  if (MOCK) {
+    await pause(250);
+    return address.includes("unverified") ? "unverified" : "verified";
+  }
+  const r = await request<{ status: EmailStatus }>(
+    `${BASE}/email-status?address=${encodeURIComponent(address)}`,
+  );
+  return r.status;
+}
+
+export async function createTrip(trip: NewTrip): Promise<{
+  trip: Trip;
+  days: TripDay[];
+  hotel_email_status?: EmailStatus | null;
+}> {
   if (MOCK) {
     const { trip: demo, days } = await mock<TripResponse>("trip");
     return {

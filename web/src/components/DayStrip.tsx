@@ -18,10 +18,13 @@ export default function DayStrip({
     >
       {days.map((day) => {
         const band = dayBand(day, decision);
+        const off = day.segment_ids.length === 0;
         return (
           <li
             key={day.date}
-            className="relative min-w-0 overflow-hidden rounded-control border border-line bg-surface px-3 py-2 shadow-card"
+            className={`relative min-w-0 overflow-hidden rounded-control border border-line bg-surface px-3 py-2 shadow-card ${
+              off ? "opacity-60" : ""
+            }`}
           >
             <span
               className="absolute inset-x-0 top-0 h-0.5"
@@ -34,7 +37,13 @@ export default function DayStrip({
               <span className="whitespace-nowrap font-mono text-[12px] text-snow tabular">
                 {fmtDay(day.date)}
               </span>
-              <BandChip band={band} size="xs" />
+              {off ? (
+                <span className="whitespace-nowrap text-[11px] text-muted">
+                  Not monitored
+                </span>
+              ) : (
+                <BandChip band={band} size="xs" />
+              )}
             </div>
             <p
               className="mt-1 truncate text-[12px] text-muted"

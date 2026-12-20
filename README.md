@@ -101,10 +101,14 @@ reason is stored on the run and shown in the dashboard's "why".
   today. **The IMD CAP mirror has been empty since September.** Parsing the CAP files is next.
 - **Nova planners need guardrails.** In testing the planner often named blocked places, which is why
   the check and the template exist.
-- **One corridor** (Delhi to Manali to Atal Tunnel to Sissu/Keylong).
+- **One corridor today** (Delhi to Manali to Atal Tunnel to Sissu/Keylong). An itinerary elsewhere
+  is refused with a "not covered yet" message. One that is partly on the corridor is accepted, and
+  the days off it are shown greyed out and are not watched.
 - **No sign-in** on the demo endpoints (`/replay`, the webhook): they are throttled, not
   authenticated.
-- **SES is in sandbox mode** with a personal sender, so emails reach verified addresses only.
+- **SES sandbox in the demo.** Emails reach verified addresses only, from a personal sender. The
+  setup page warns when the hotel email isn't verified, and approving a request to such an address
+  shows "Couldn't send" in Telegram and FAILED on the dashboard. We never verify addresses for you.
 - **Advisory, not a safety system.** Follow the police and district administration. Do not rely on
   this to decide whether it is safe to drive.
 

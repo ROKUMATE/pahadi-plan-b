@@ -75,21 +75,33 @@ function Legend() {
 export default function TripMap({
   decision,
   pulse = false,
+  used,
 }: {
   decision: Decision | null;
   pulse?: boolean;
+  /** Segment ids the trip uses. Others are not drawn. Omit to draw the whole corridor. */
+  used?: ReadonlySet<string>;
 }) {
+  const segments = useMemo(
+    () => (used ? SEGMENTS.filter((s) => used.has(s.id)) : SEGMENTS),
+    [used],
+  );
   const bands = useMemo(() => decision?.bands ?? {}, [decision]);
+  const bounds: LatLngBoundsExpression = useMemo(
+    () =>
+      used && segments.length ? segments.flatMap((s) => s.points) : BOUNDS,
+    [used, segments],
+  );
   // Zoom to the stretch with trouble (amber/red) when there is one: that is what to look at.
   const trouble = useMemo(
-    () => SEGMENTS.filter((seg) => bands[seg.id] && bands[seg.id] !== "green"),
-    [bands],
+    () => segments.filter((seg) => bands[seg.id] && bands[seg.id] !== "green"),
+    [bands, segments],
   );
   const [whole, setWhole] = useState(false);
   const focus = !whole && trouble.length > 0;
   const view: LatLngBoundsExpression = useMemo(
-    () => (focus ? trouble.flatMap((s) => s.points) : BOUNDS),
-    [focus, trouble],
+    () => (focus ? trouble.flatMap((s) => s.points) : bounds),
+    [focus, trouble, bounds],
   );
 
   return (
@@ -121,7 +133,7 @@ export default function TripMap({
         </div>
       )}
       <MapContainer
-        bounds={BOUNDS}
+        bounds={bounds}
         className="h-full w-full !bg-night"
         scrollWheelZoom={false}
         // Whole zoom levels only: fractional zoom scales tiles and leaves hairline gaps between them.
@@ -137,23 +149,25 @@ export default function TripMap({
           maxZoom={16}
           opacity={0.62}
         />
-        {SEGMENTS.slice(0, -1).map((seg, i) => (
-          <Polyline
-            key={`gap-${seg.id}`}
-            positions={[
-              seg.points[seg.points.length - 1],
-              SEGMENTS[i + 1].points[0],
-            ]}
-            pathOptions={{
-              color: UNSCORED,
-              weight: 2,
-              dashArray: "2 6",
-              opacity: 0.7,
-            }}
-            interactive={false}
-          />
-        ))}
-        {SEGMENTS.map((seg) => {
+        {segments.slice(0, -1).map((seg, i) => {
+          const next = segments[i + 1];
+          // Dashed link only between segments that touch on the corridor.
+          if (SEGMENTS.indexOf(next) !== SEGMENTS.indexOf(seg) + 1) return null;
+          return (
+            <Polyline
+              key={`gap-${seg.id}`}
+              positions={[seg.points[seg.points.length - 1], next.points[0]]}
+              pathOptions={{
+                color: UNSCORED,
+                weight: 2,
+                dashArray: "2 6",
+                opacity: 0.7,
+              }}
+              interactive={false}
+            />
+          );
+        })}
+        {segments.map((seg) => {
           const band = bands[seg.id] as Band | undefined;
           const color = band ? BAND_COLOR[band] : UNSCORED;
           const breathe = pulse && band === "red";
@@ -200,7 +214,7 @@ export default function TripMap({
             </Polyline>,
           ];
         })}
-        {places().map((p) => (
+        {places(used).map((p) => (
           <CircleMarker
             key={`${p.name}-${focus}`}
             center={p.at}

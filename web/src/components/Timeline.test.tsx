@@ -39,4 +39,21 @@ describe("Timeline", () => {
       screen.getByText("Model plan rejected: named Sissu, which is blocked."),
     ).toBeInTheDocument();
   });
+
+  it("shows a failed hotel request with its reason", () => {
+    const entries = (timeline.entries as Entry[]).map((e) =>
+      e.kind === "draft"
+        ? {
+            ...e,
+            status: "FAILED" as const,
+            status_reason: "this address isn't verified in demo mode",
+          }
+        : e,
+    );
+    render(<Timeline items={buildFeed(entries)} />);
+    expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/Couldn’t send: this address isn't verified/),
+    ).toBeInTheDocument();
+  });
 });

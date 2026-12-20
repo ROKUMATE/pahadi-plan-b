@@ -30,14 +30,26 @@ export function toggleSegment(list: string[], id: string): string[] {
   return orderLike(list, next);
 }
 
-/** The places at the ends of the segments, for map labels: "Atal Tunnel (N) → Sissu" gives both. */
-export function places(): { name: string; at: [number, number] }[] {
+/** Segments a trip's days actually use (a day with none is not on a monitored route). */
+export function usedSegmentIds(days: { segment_ids: string[] }[]): Set<string> {
+  return new Set(days.flatMap((d) => d.segment_ids));
+}
+
+/** The places at the ends of the segments, for map labels: "Atal Tunnel (N) → Sissu" gives both.
+ *  With ``only``, just the ends of those segments. */
+export function places(
+  only?: ReadonlySet<string>,
+): { name: string; at: [number, number] }[] {
   const out: { name: string; at: [number, number] }[] = [];
   SEGMENTS.forEach((seg, i) => {
+    if (only && !only.has(seg.id)) return;
     const [from, to] = seg.name
       .split("→")
       .map((p) => p.replace(/\s*\([^)]*\)/, "").trim());
-    if (i === 0) out.push({ name: from, at: seg.points[0] });
+    if (i === 0 || only) {
+      if (!out.some((p) => p.name === from))
+        out.push({ name: from, at: seg.points[0] });
+    }
     if (!out.some((p) => p.name === to))
       out.push({ name: to, at: seg.points[seg.points.length - 1] });
   });
