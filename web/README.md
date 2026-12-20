@@ -20,7 +20,10 @@ npm run lint && npm test && npm run build
 - **Basemap**: CARTO's `dark_all` tiles now return an "API KEY REQUIRED" watermark, so the map
   uses Esri's Dark Gray Canvas (no key) at 62% opacity over the night background, whole zoom
   levels only (fractional zoom leaves hairline gaps between tiles).
-- **Generated data**: `src/data/corridor.json` and `public/mock/*.json` come from
+- **Generated data**: `src/data/corridor.json`, `src/data/coverage.json` (the corridors and the
+  places recognised on each stretch, shown in the "Where Pahadi Plan B watches" panel, on the
+  not-covered card and on Home; a second corridor in `CORRIDORS` becomes its own group) and
+  `public/mock/*.json` come from
   `python scripts/export_web_data.py` (a test fails if they drift from `shared/`).
 - **Pages**: `/` home, `/new` setup wizard (Paste → Review → Watch; `/setup` redirects),
   `/trip/:id` dashboard (one screen at 1280×720: map, days, agent timeline, Telegram preview,

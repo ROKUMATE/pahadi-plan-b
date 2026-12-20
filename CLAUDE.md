@@ -193,6 +193,14 @@ partly covered text is accepted with unmonitored days (greyed in the wizard, not
 dashboard map). SES: `GET /email-status`, `hotel_email_status` on trip create, FAILED drafts with a
 reason when SES rejects an unverified address (Telegram message, dashboard timeline).
 
+Done (coverage UX, branch `a/coverage-ux`, web only): the setup page shows "Where Pahadi Plan B
+watches" (panel, mini-map and places per stretch from `src/data/coverage.json`, also on the
+not-covered card and a "Covered routes" section on Home), an itinerary guide with two examples, and
+a cleaner review step (unmonitored days hide road chips, monitored days show selected ones, a
+banner link opens the covered places, long labels are shortened). Open item: the parser prompt
+drops later days of long multi-line texts and echoes a dated label example; the fix is committed
+on `a/parse-prompt` (not merged, not deployed: it needs a `PpbApi` deploy).
+
 Known gaps: AgentCore Browser is off (above); no auth on `/replay` and the webhook (only throttling); SES sandbox with a personal
 sender; the guardrail "why" line only appears when the model's Plan B was rejected (the live replays on
 19 Dec all passed first time, so use the mock dashboard to show it); the parser is Nova 2 Lite on a

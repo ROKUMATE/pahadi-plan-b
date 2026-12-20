@@ -374,6 +374,14 @@ export default function Setup() {
     }
   };
 
+  // The "not covered" card appears below the paste box: bring it into view.
+  useEffect(() => {
+    if (notCovered)
+      document
+        .querySelector('[data-testid="not-covered"]')
+        ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [notCovered]);
+
   // Is the hotel address a verified SES identity? Checked as the user types (debounced).
   // Read-only: nothing is ever sent or verified from here.
   useEffect(() => {
