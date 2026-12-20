@@ -50,4 +50,4 @@ app and replay endpoint.
 
 ## AI tools used
 
-Claude Code (Anthropic) helped write and review the code and docs. Amazon Nova runs inside the product.
+Claude Code (Claude Opus 5.5 and Claude Sonnet 5.5) for building; Amazon Nova 2 Lite and Nova Pro at runtime.

@@ -180,6 +180,4 @@ This project is MIT licensed ([LICENSE](LICENSE)). It builds on:
 
 ## AI tools used
 
-Built with Claude Code (Anthropic's CLI) using Claude models; the Plan B, demo-tooling and
-documentation work was done with Claude Sonnet 5.5. At runtime the product uses Amazon Nova 2 Lite
-and Nova Pro through Amazon Bedrock.
+Claude Code (Claude Opus 5.5 and Claude Sonnet 5.5) for building; Amazon Nova 2 Lite and Nova Pro at runtime.
