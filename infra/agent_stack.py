@@ -169,7 +169,11 @@ class AgentStack(Stack):
                 config.REGION_ENV: config.REGION,
                 "EXTRACT_MODEL_ID": config.EXTRACT_MODEL_ID_DEFAULT,
                 "PLAN_MODEL_ID": config.PLAN_MODEL_ID_DEFAULT,
-                "USE_BROWSER": "true",
+                # Off since 20 Dec: from the runtime, Google News links never left news.google.com
+                # (log line: host=news.google.com title="Google News" chars_returned=85), so each
+                # read cost 15-22 s and a browser session for nothing. read_article and
+                # scripts/browser_check.py are kept; set "true" to try again.
+                "USE_BROWSER": "false",
             },
         )
         runtime.node.add_dependency(role)  # the role's policy must exist before the runtime

@@ -71,7 +71,7 @@ def test_agent_runtime(templates):
                     "PPB_REGION": "us-east-1",
                     "EXTRACT_MODEL_ID": config.EXTRACT_MODEL_ID_DEFAULT,
                     "PLAN_MODEL_ID": config.PLAN_MODEL_ID_DEFAULT,
-                    "USE_BROWSER": "true",
+                    "USE_BROWSER": "false",
                     "PPB_TABLE": Match.any_value(),
                     "PPB_BUCKET": Match.any_value(),
                 }
