@@ -172,11 +172,11 @@ def corridor_positions(text: str) -> set[float]:
     return {pos for pos, pattern in _PLACE_PATTERNS if pattern.search(text or "")}
 
 
-def _arrival(position: float) -> int | None:
-    """The segment that leads into a position (a town) or contains it (a village)."""
+def _touching(position: float) -> list[int]:
+    """Segments that start or end at a position: both sides of a town, the one road of a village."""
     if position != int(position):
-        return int(position)
-    return int(position) - 1 if position >= 1 else None
+        return [int(position)]
+    return [i for i in (int(position) - 1, int(position)) if 0 <= i < len(SEGMENTS)]
 
 
 def allowed_segment_ids(
@@ -185,24 +185,33 @@ def allowed_segment_ids(
     """Segments a day may use, given the corridor places named that day and anywhere in the trip.
 
     Two or more places that day: every segment between the first and the last (so a drive past
-    unnamed towns counts). One place: the segment into it, plus any earlier segments in
-    ``proposed`` that form an unbroken chain into it and start at a place the trip names (a
-    "Sissu snow day" starts in Manali because Manali is named on another day). None: nothing.
-    Delhi alone is not on a monitored road.
+    unnamed towns counts). One place: the roads in ``proposed`` that run in an unbroken chain to
+    it ("Sissu snow day" from Manali, "back to Delhi"), cut back to a start that the trip names
+    elsewhere; if none, just the road into it. None: nothing. Delhi alone has no road into it.
     """
     if not day:
         return []
     lo, hi = min(day), max(day)
     if lo != hi:
         return [SEGMENTS[i]["id"] for i in range(len(SEGMENTS)) if i + 1 > lo and i < hi]
-    last = _arrival(hi)
-    if last is None:
-        return []
     index = {seg["id"]: i for i, seg in enumerate(SEGMENTS)}
     wanted = {index[s] for s in proposed if s in index}
-    chain = [last]
-    while chain[0] - 1 in wanted:
-        chain.insert(0, chain[0] - 1)
-    while len(chain) > 1 and float(chain[0]) not in trip:  # must start at a place the trip names
-        chain.pop(0)
-    return [SEGMENTS[i]["id"] for i in chain]
+    arriving = int(hi) if hi != int(hi) else int(hi) - 1
+    into = [SEGMENTS[arriving]["id"]] if 0 <= arriving < len(SEGMENTS) else []
+    seed = next((i for i in _touching(hi) if i in wanted), None)
+    if seed is None:
+        return into
+    a = b = seed
+    while a - 1 in wanted:
+        a -= 1
+    while b + 1 in wanted:
+        b += 1
+    while a < b:  # trim the end farthest from the place until it is one the trip names
+        far_low = abs(a - hi) > abs(b + 1 - hi)
+        if float(a if far_low else b + 1) in trip:
+            break
+        a, b = (a + 1, b) if far_low else (a, b - 1)
+    far = a if abs(a - hi) > abs(b + 1 - hi) else b + 1
+    if float(far) not in trip and float(far) != hi:
+        return into  # the road's other end is never named: only the road into the place
+    return [SEGMENTS[i]["id"] for i in range(a, b + 1)]

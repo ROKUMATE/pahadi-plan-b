@@ -293,3 +293,26 @@ def test_live_nova_2_lite_respects_the_corridor():
     mixed = "Dec 26 Chandigarh to Manali, Dec 27 Manali to Shimla, Dec 28 Shimla local sightseeing"
     parsed = parse_itinerary(client, mixed, today)
     assert parsed.coverage == "partial" and parsed.days[-1].segment_ids == []
+
+
+def test_single_place_return_day_keeps_the_road_home():
+    text = "Dec 26 Delhi to Manali, Dec 29 back to Delhi"
+    reply = _answer(
+        [
+            _day(26, ["Delhi", "Manali"], ["DEL-CHD", "CHD-MANDI", "MANDI-KUL", "KUL-MNL"]),
+            _day(29, ["Delhi"], ["KUL-MNL", "MANDI-KUL", "CHD-MANDI", "DEL-CHD"]),
+        ]
+    )
+    parsed = parse_itinerary(FakeBedrock(reply), text, TODAY)
+    assert parsed.coverage == "full"
+    assert parsed.days[1].segment_ids == ["KUL-MNL", "MANDI-KUL", "CHD-MANDI", "DEL-CHD"]
+
+
+def test_single_place_does_not_invent_a_drive_from_nowhere():
+    text = "Dec 26 Delhi to Kullu, Dec 27 Delhi sightseeing"
+    reply = _answer(
+        [_day(26, ["Delhi", "Kullu"], ["DEL-CHD"]), _day(27, ["Delhi"], ["DEL-CHD", "CHD-MANDI"])]
+    )
+    parsed = parse_itinerary(FakeBedrock(reply), text, TODAY)
+    # Delhi alone has no road into it, and Mandi (the far end) is never named: nothing monitored
+    assert parsed.days[1].segment_ids == [] and parsed.coverage == "partial"

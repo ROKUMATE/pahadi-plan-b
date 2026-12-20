@@ -172,6 +172,10 @@ def _in_text(place: str, text: str) -> bool:
     )
 
 
+def _order(segment_id: str) -> int:
+    return next(i for i, seg in enumerate(SEGMENTS) if seg["id"] == segment_id)
+
+
 def ground(parsed: ParsedItinerary, text: str) -> ParsedItinerary:
     """Check the model's days against the corridor with plain code, and set ``coverage``.
 
@@ -187,7 +191,10 @@ def ground(parsed: ParsedItinerary, text: str) -> ParsedItinerary:
             corridor_positions(" ; ".join(day.places)), trip_positions, day.segment_ids
         )
         kept = [s for s in day.segment_ids if s in allowed]
-        day.segment_ids = kept or allowed
+        # Driving order: the model's order for the roads it named, else corridor order. A day
+        # that drives back toward Delhi lists the allowed roads in reverse.
+        back = len(kept) > 1 and _order(kept[0]) > _order(kept[-1])
+        day.segment_ids = kept or (allowed[::-1] if back else allowed)
         day.note = None if day.segment_ids else NOT_MONITORED
     seen: dict[str, str] = {}
     for day in parsed.days:
