@@ -1,3 +1,4 @@
+import { EyeOff } from "lucide-react";
 import { BAND_COLOR, dayBand } from "../lib/bands";
 import { fmtDay } from "../lib/format";
 import type { Decision, TripDay } from "../types";
@@ -38,8 +39,13 @@ export default function DayStrip({
                 {fmtDay(day.date)}
               </span>
               {off ? (
-                <span className="whitespace-nowrap text-[11px] text-muted">
-                  Not monitored
+                <span
+                  className="inline-flex items-center text-muted"
+                  title="Not on a monitored route"
+                  role="img"
+                  aria-label="Not monitored"
+                >
+                  <EyeOff size={14} aria-hidden="true" />
                 </span>
               ) : (
                 <BandChip band={band} size="xs" />
