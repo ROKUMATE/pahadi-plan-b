@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -52,7 +53,10 @@ async function readItinerary(result: ParsedItinerary | Error) {
 beforeEach(() => {
   api.getEmailStatus.mockResolvedValue("verified");
 });
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 describe("checkDays", () => {
   it("allows unmonitored days but needs one monitored day", () => {
@@ -139,5 +143,59 @@ describe("Setup: hotel email in SES sandbox", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Setup: start watching", () => {
+  const partial: ParsedItinerary = {
+    label: "Himachal",
+    vehicle: "4x4",
+    coverage: "partial",
+    places: ["Delhi", "Shimla"],
+    days: [
+      day("2026-12-26", ["DEL-CHD"], { places: ["Delhi"], note: null }),
+      day("2026-12-29", [], {
+        places: ["Shimla"],
+        note: "Not on a monitored route",
+      }),
+      day("2027-01-01", ["DEL-CHD"], { places: ["Delhi"], note: null }),
+    ],
+  };
+
+  async function toLastStep() {
+    await readItinerary(partial);
+    fireEvent.click(await screen.findByRole("button", { name: /continue/i }));
+    return screen.findByRole("button", { name: /start watching/i });
+  }
+
+  it("posts only the API's fields, with empty optionals as null", async () => {
+    api.createTrip.mockResolvedValue({ trip: { trip_id: "t-1" }, days: [] });
+    fireEvent.click(await toLastStep());
+    await waitFor(() => expect(api.createTrip).toHaveBeenCalledTimes(1));
+    const body = api.createTrip.mock.calls[0][0];
+    expect(body).toMatchObject({
+      label: "Himachal",
+      vehicle: "4x4",
+      start_date: "2026-12-26",
+      chat_id: null,
+      hotel_email: null,
+    });
+    expect(body.days).toHaveLength(3);
+    for (const d of body.days)
+      expect(Object.keys(d).sort()).toEqual([
+        "activity",
+        "date",
+        "segment_ids",
+      ]);
+  });
+
+  it("shows the server's field-level reason, not a generic line", async () => {
+    api.createTrip.mockRejectedValue(
+      new Error("invalid request body: days.1.segment_ids.0: bad id"),
+    );
+    fireEvent.click(await toLastStep());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "days.1.segment_ids.0: bad id",
+    );
   });
 });

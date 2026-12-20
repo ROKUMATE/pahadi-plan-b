@@ -102,7 +102,7 @@ export interface NewTrip {
   label: string;
   vehicle: Vehicle;
   start_date: string;
-  days: ParsedDay[];
-  chat_id?: string;
-  hotel_email?: string;
+  days: { date: string; segment_ids: string[]; activity: string }[];
+  chat_id: string | null;
+  hotel_email: string | null;
 }

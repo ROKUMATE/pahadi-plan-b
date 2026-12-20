@@ -154,12 +154,16 @@ A draft addressed to the placeholder `hotel@example.com` goes to `DEMO_HOTEL_EMA
 
 ## Errors
 
-Errors use `{"error": "<message>"}`. A `400` validation error adds
-`"details": [{"loc": "days.0.segment_ids.0", "msg": "..."}]`.
+Errors use `{"error": "<message>"}`. A body that fails validation is `422`, and the message names
+the failing fields and why (first three): `"invalid request body: days.1.segment_ids.0: ..."`. The
+full list is in `"details": [{"loc": "days.0.segment_ids.0", "msg": "..."}]`. Unknown fields are
+refused, except the parser-only `places` and `note` on a day, which `POST /trips` accepts and drops.
+An empty `chat_id` or `hotel_email` (`""`) counts as not set.
 
 | status | meaning                                                       |
 | ------ | ------------------------------------------------------------- |
-| `400`  | bad body                                                      |
+| `400`  | a rule the body breaks (distinct dates, a day before start)   |
+| `422`  | body fails validation; the message names the field            |
 | `401`  | webhook secret                                                |
 | `404`  | unknown route or trip                                         |
 | `500`  | unexpected (details are in CloudWatch, never in the response) |

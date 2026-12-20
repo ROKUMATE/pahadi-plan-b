@@ -136,7 +136,7 @@ def test_create_trip(svc):
 )
 def test_create_trip_validation(svc, change, error):
     status, body = call(svc, "POST /trips", {**NEW_TRIP, **change})
-    assert status == 400 and body["error"] == "invalid request body"
+    assert status == 422 and body["error"].startswith(f"invalid request body: {error}")
     assert any(d["loc"].startswith(error) for d in body["details"])
 
 
@@ -228,7 +228,7 @@ def test_replay_is_async(svc):
 
 def test_replay_errors(svc):
     assert call(svc, "POST /replay", {"trip_id": "nope"})[0] == 404
-    assert call(svc, "POST /replay", {})[0] == 400
+    assert call(svc, "POST /replay", {})[0] == 422
     svc.collector_function = ""
     assert call(svc, "POST /replay", {"trip_id": "fam-1"})[0] == 503
     assert svc.lambda_client.calls == []
@@ -554,3 +554,82 @@ def test_failed_draft_shows_in_the_timeline_with_its_reason(svc):
     _, body = call(svc, "GET /trips/{trip_id}/timeline", path={"trip_id": "fam-1"})
     (draft,) = body["drafts"]
     assert draft["status"] == "FAILED" and draft["status_reason"] == "because"
+
+
+# --- the wizard's "Start watching" body --------------------------------------------------------
+
+# What the live wizard sent for Delhi→Manali 26–28 Dec, then Shimla, Kasol, Bir, and Delhi on
+# 1 Jan 2027 (4x4, no chat id or hotel email): parsed days sent back with the parser-only
+# "places" and "note" fields. It was refused with "invalid request body".
+WIZARD_BODY = {
+    "label": "Delhi to Manali, Himachal tour",
+    "vehicle": "4x4",
+    "start_date": "2026-12-26",
+    "days": [
+        {
+            "date": "2026-12-26",
+            "places": ["Delhi", "Manali"],
+            "segment_ids": ["DEL-CHD", "CHD-MANDI", "MANDI-KUL", "KUL-MNL"],
+            "note": None,
+            "activity": "Drive Delhi to Manali",
+        },
+        {
+            "date": "2026-12-27",
+            "places": ["Solang"],
+            "segment_ids": ["MNL-SOL"],
+            "note": None,
+            "activity": "Solang",
+        },
+        {
+            "date": "2026-12-29",
+            "places": ["Shimla"],
+            "segment_ids": [],
+            "note": "Not on a monitored route",
+            "activity": "Shimla",
+        },
+        {
+            "date": "2026-12-30",
+            "places": ["Kasol"],
+            "segment_ids": [],
+            "note": "Not on a monitored route",
+            "activity": "Kasol",
+        },
+        {
+            "date": "2026-12-31",
+            "places": ["Bir"],
+            "segment_ids": [],
+            "note": "Not on a monitored route",
+            "activity": "Bir",
+        },
+        {
+            "date": "2027-01-01",
+            "places": ["Delhi"],
+            "segment_ids": ["KUL-MNL", "MANDI-KUL", "CHD-MANDI", "DEL-CHD"],
+            "note": None,
+            "activity": "Back to Delhi",
+        },
+    ],
+}
+
+
+def test_create_trip_accepts_the_wizards_body_with_parser_fields(svc):
+    status, body = call(svc, "POST /trips", {**WIZARD_BODY, "chat_id": "", "hotel_email": ""})
+    assert status == 201, body
+    assert body["trip"]["chat_id"] is None and body["trip"]["hotel_email"] is None
+    assert body["trip"]["end_date"] == "2027-01-01"  # the year rolls over
+    stored = svc.store.get_trip_days(body["trip"]["trip_id"])
+    assert [len(d.segment_ids) for d in stored] == [4, 1, 0, 0, 0, 4]
+    assert all("note" not in d and "places" not in d for d in body["days"])  # never stored
+
+
+def test_create_trip_blank_optionals_are_null(svc):
+    status, body = call(svc, "POST /trips", {**NEW_TRIP, "chat_id": "  ", "hotel_email": ""})
+    assert status == 201 and body["trip"]["chat_id"] is None and body["hotel_email_status"] is None
+
+
+def test_create_trip_validation_error_names_the_field_and_reason(svc):
+    bad = {**WIZARD_BODY, "days": [{**WIZARD_BODY["days"][0], "segment_ids": ["ROHTANG"]}]}
+    status, body = call(svc, "POST /trips", {**bad, "hotel_email": "nope"})
+    assert status == 422
+    assert "days.0.segment_ids.0" in body["error"] and "hotel_email" in body["error"]
+    assert {d["loc"] for d in body["details"]} >= {"days.0.segment_ids.0", "hotel_email"}

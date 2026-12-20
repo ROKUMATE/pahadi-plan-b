@@ -17,7 +17,7 @@ from datetime import date, datetime
 from functools import partial
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from api import ses
 from api.parse import (
@@ -87,6 +87,10 @@ class NewDay(_Body):
     date: date
     segment_ids: list[SegmentId] = Field(max_length=8)  # [] = not on a monitored route
     activity: str = Field(min_length=1, max_length=300)
+    # Parser-only fields from POST /trips/parse. A client may send a parsed day back as it got it:
+    # they are accepted and dropped, never stored.
+    places: list[str] | None = Field(default=None, exclude=True)
+    note: str | None = Field(default=None, exclude=True)
 
 
 class NewTrip(_Body):
@@ -96,6 +100,12 @@ class NewTrip(_Body):
     days: list[NewDay] = Field(min_length=1, max_length=30)
     chat_id: str | None = Field(default=None, max_length=40)
     hotel_email: str | None = Field(default=None, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+    @field_validator("chat_id", "hotel_email", mode="before")
+    @classmethod
+    def _blank_is_none(cls, value: Any) -> Any:
+        """An empty form field means "not set": "" and "  " become None."""
+        return None if isinstance(value, str) and not value.strip() else value
 
 
 class ParseRequest(_Body):
@@ -133,7 +143,10 @@ def _parse(model: type[BaseModel], event: dict) -> Any:
         details = [
             {"loc": ".".join(str(p) for p in e["loc"]), "msg": e["msg"]} for e in exc.errors()
         ]
-        raise HttpError(400, "invalid request body", details) from None
+        # Name the failing fields: "days.3.segment_ids: Input should be ..." (first three).
+        shown = "; ".join(f"{d['loc'] or 'body'}: {d['msg']}" for d in details[:3])
+        more = f" (+{len(details) - 3} more)" if len(details) > 3 else ""
+        raise HttpError(422, f"invalid request body: {shown}{more}", details) from None
 
 
 def _trip_or_404(store: Store, trip_id: str) -> Trip:

@@ -146,9 +146,9 @@ def test_route_returns_the_proposal_and_stores_nothing(svc):  # noqa: F811
 
 
 def test_route_errors(svc):  # noqa: F811
-    assert call(svc, "POST /trips/parse", {})[0] == 400
+    assert call(svc, "POST /trips/parse", {})[0] == 422
     assert call(svc, "POST /trips/parse", {"text": "   "})[0] == 400
-    assert call(svc, "POST /trips/parse", {"text": "x" * 4001})[0] == 400
+    assert call(svc, "POST /trips/parse", {"text": "x" * 4001})[0] == 422
     assert svc.bedrock is None  # rejected before any model call
 
     svc.bedrock = FakeBedrock("not json", "still not json")

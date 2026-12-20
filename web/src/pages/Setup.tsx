@@ -29,6 +29,7 @@ import Snow from "../components/Snow";
 import { Button, Card, Eyebrow, Skeleton } from "../components/ui";
 import { SEGMENTS, toggleSegment } from "../lib/corridor";
 import { fmtDay, plural } from "../lib/format";
+import { toNewTrip } from "../lib/newTrip";
 import type { Coverage, EmailStatus, ParsedDay, Vehicle } from "../types";
 
 export const SAMPLE =
@@ -327,14 +328,9 @@ export default function Setup() {
     setCreating(true);
     setCreateError(null);
     try {
-      const { trip } = await createTrip({
-        label: tripLabel.trim() || "My winter trip",
-        vehicle,
-        start_date: sorted[0].date,
-        days: sorted,
-        chat_id: chatId.trim() || undefined,
-        hotel_email: hotel.trim() || undefined,
-      });
+      const { trip } = await createTrip(
+        toNewTrip({ label: tripLabel, vehicle, days, chatId, hotel }),
+      );
       setCreatedId(trip.trip_id);
     } catch (e) {
       setCreateError(
