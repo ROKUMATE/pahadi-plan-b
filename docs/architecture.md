@@ -19,7 +19,7 @@ flowchart LR
   subgraph AGENT["AgentCore Runtime · Strands agent"]
     direction TB
     EX["1 · Extract signals<br/>Nova 2 Lite"] --> SC["2 · Score risk<br/>plain Python"] --> PL["3 · Write alert + Plan B<br/>Nova Pro"] --> GD["4 · Guardrail<br/>allowed places only"]
-    BR["AgentCore Browser<br/>reads the article"] <--> EX
+    BR["AgentCore Browser<br/>built, off in the live deployment"] -.- EX
   end
 
   AGENT --> DDB[("DynamoDB<br/>single table")]
@@ -50,9 +50,11 @@ flowchart LR
    the trip still drives, or a segment driven in the next 48 hours has 5 cm or more of snow forecast.
    A quiet tick costs no model calls.
 4. **Extract.** Nova 2 Lite reads each new item and returns structured road signals: which segment,
-   what status (closed, 4x4 only, one way, open), who said it, how sure. News items arrive without
-   text, so the model can call `read_article`, which opens the link in an AgentCore Browser session
-   and returns at most 4,000 characters of page text, marked as untrusted. The text is never stored.
+   what status (closed, 4x4 only, one way, open), who said it, how sure. News items arrive as a
+   headline and a link, with no text, so the model works from the headline. The agent also has a
+   `read_article` tool that opens the link in an AgentCore Browser session and returns at most
+   4,000 characters, marked as untrusted and never stored. It is switched off in the deployed agent
+   (`USE_BROWSER=false`): from the cloud runtime, Google News links never reached the article.
 5. **Score.** Plain Python (`agent/scoring.py`) turns signals and weather into a risk and a band
    (clear, watch or blocked) per segment, then compares with the last decision.
 6. **Plan.** Only if a band got worse, Nova Pro writes the alert and a Plan B for the family's own
@@ -93,21 +95,21 @@ Measured with local replays against Bedrock on the demo trip (one snow event, fo
 and one Nova Pro call): about 9,000 input and 800 to 900 output tokens on Nova 2 Lite and about 2,700
 input and 340 output on Nova Pro, which is about **$0.008 per alert run** (Nova 2 Lite about
 $0.0053, Nova Pro about $0.0033). A run where no band got worse skips the planner and costs only the
-extraction part. Each article read adds about $0.005 of tokens, plus AgentCore Browser session time, which is
-billed separately. Lambda, DynamoDB, S3 and API Gateway are well inside free-tier and
+extraction part. With the browser tool on, each article read would add about $0.005 of tokens plus AgentCore
+Browser session time, billed separately. Lambda, DynamoDB, S3 and API Gateway are well inside free-tier and
 pennies-a-month territory at this size.
 
 ## When something fails
 
-| Failure                             | What happens                                                                                                                                            |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A feed is down or returns junk      | That feed is skipped for the tick and logged. The others still run. Items are marked seen only after the agent invoke succeeds, so nothing is lost.     |
-| The agent invoke fails              | The collector logs it and does not mark the items seen, so the next tick retries them.                                                                  |
-| The model returns invalid output    | Extraction output is validated against a schema. A bad item is dropped and the error is logged on the run report. Nothing invalid reaches scoring.      |
-| The planner breaks the guardrail    | One retry with the problems listed, then the deterministic template. The family always gets a usable alert.                                             |
-| `read_article` or the browser fails | The tool returns an error string and the model falls back to the headline. The run continues.                                                           |
-| Telegram send fails                 | The decision is stored before the send, so the dashboard still shows the alert. The run is marked as not alerted and the error is logged in CloudWatch. |
-| The same event arrives twice        | A replay on an unchanged state produces an unchanged decision and no second alert.                                                                      |
+| Failure                                                   | What happens                                                                                                                                            |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A feed is down or returns junk                            | That feed is skipped for the tick and logged. The others still run. Items are marked seen only after the agent invoke succeeds, so nothing is lost.     |
+| The agent invoke fails                                    | The collector logs it and does not mark the items seen, so the next tick retries them.                                                                  |
+| The model returns invalid output                          | Extraction output is validated against a schema. A bad item is dropped and the error is logged on the run report. Nothing invalid reaches scoring.      |
+| The planner breaks the guardrail                          | One retry with the problems listed, then the deterministic template. The family always gets a usable alert.                                             |
+| `read_article` or the browser fails (only if switched on) | The tool returns an error string and the model falls back to the headline. The run continues.                                                           |
+| Telegram send fails                                       | The decision is stored before the send, so the dashboard still shows the alert. The run is marked as not alerted and the error is logged in CloudWatch. |
+| The same event arrives twice                              | A replay on an unchanged state produces an unchanged decision and no second alert.                                                                      |
 
 ## Stacks
 

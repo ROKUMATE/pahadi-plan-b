@@ -35,7 +35,7 @@ day's drive is blocked, it drafts a message to your hotel, which goes out only a
 | Amazon Bedrock, Nova 2 Lite  | Reads each report and returns a structured road signal; also parses the pasted itinerary |
 | Amazon Bedrock, Nova Pro     | Writes the alert and the Plan B, only when a band got worse                              |
 | Bedrock AgentCore Runtime    | Hosts the Strands agent as an arm64 container                                            |
-| Bedrock AgentCore Browser    | Opens news links so the model reads the article, not just a headline                     |
+| Bedrock AgentCore Browser    | Built and tested, but off in the live deployment: see Limitations                        |
 | AWS Lambda                   | The collector (the 30-minute tick, and replay) and the API                               |
 | Amazon EventBridge Scheduler | Fires the collector every 30 minutes; one flag turns it off                              |
 | Amazon DynamoDB              | Single table: trips, days, decisions, run records, hotel drafts, road signals, weather   |
@@ -90,8 +90,13 @@ reason is stored on the run and shown in the dashboard's "why".
 
 - **No official road-status API.** Road conditions come from news, alerts and police posts. They lag
   and sometimes contradict each other. The score is an estimate.
-- **Google News gives a headline and a link.** The agent can open the page, but a missing or late
-  report means a late alert.
+- **Google News gives a headline and a link, and the AgentCore Browser tool is off.** The agent has
+  a `read_article` tool that opens a link in an AgentCore Browser session. From the cloud runtime,
+  Google News links never left Google's own page (the log line read
+  `host=news.google.com title="Google News" chars_returned=85`), so it read nothing and added 15 to
+  22 seconds per item. It does reach the article when run from a laptop. We switched it off in the
+  deployed agent (`USE_BROWSER=false` in `infra/agent_stack.py`), so the agent judges news from the
+  headline alone, and a missing or late report means a late alert.
 - **SACHET** is HTML and about half its alerts are Hindi; only English, district-named ones match
   today. **The IMD CAP mirror has been empty since September.** Parsing the CAP files is next.
 - **Nova planners need guardrails.** In testing the planner often named blocked places, which is why
@@ -148,7 +153,8 @@ stop|start|status` turns the whole service off and on.
 
 Demo helpers: `python scripts/demo_reset.py` puts the demo trip back to a clean slate with today's
 dates, `scripts/scheduler.sh on|off|status` toggles the 30-minute tick, and
-`python scripts/browser_check.py` runs one real news item through AgentCore Browser. Details:
+`python scripts/browser_check.py` runs one real news item through the agent's browser tool
+(meaningful only with `USE_BROWSER=true`). Details:
 [CLAUDE.md](CLAUDE.md), [docs/api.md](docs/api.md).
 
 ## Repo layout

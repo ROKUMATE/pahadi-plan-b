@@ -18,14 +18,13 @@ If a later day's drive is blocked, it drafts a hotel message, sent only after yo
 
 EventBridge Scheduler wakes a collector Lambda. It fetches NDMA SACHET, IMD, Google News and
 Open-Meteo, drops old and duplicate items, and calls the agent only when something new touches the
-trip. On AgentCore Runtime (Strands), Nova 2 Lite turns each report into a structured signal and can
-open the article in AgentCore Browser. A plain-Python formula scores each segment. Only if a band
+trip. On AgentCore Runtime (Strands), Nova 2 Lite turns each report into a structured signal. A plain-Python formula scores each segment. Only if a band
 got worse does Nova Pro write the alert and Plan B. Code, not the model, decides risk, whether a hotel
 draft exists, and whether the Plan B text may go out.
 
 ## Where AWS fits
 
-Bedrock Nova 2 Lite and Nova Pro; AgentCore Runtime and Browser; Lambda and EventBridge Scheduler
+Bedrock Nova 2 Lite and Nova Pro; AgentCore Runtime; Lambda and EventBridge Scheduler
 for the tick; DynamoDB for trips, decisions and runs; S3 for raw feed snapshots; API Gateway and
 Lambda for the web app and Telegram webhook; SES for approved hotel emails; Secrets Manager and SSM
 for the bot token and runtime ARN; Amplify Hosting; CloudWatch. An alert run costs about $0.008 in
@@ -40,8 +39,8 @@ tokens.
 - Sonnet was unavailable, so everything runs on Nova.
 - A 2024 news item was read as current, so anything older than 48 hours is now dropped.
 - CARTO map tiles needed an API key, so the map uses Esri's basemap.
-- In the cloud, the browser tool opened a session but read nothing: the image lacked a library
-  Playwright needs. Exercising it end to end found it.
+- AgentCore Browser reached articles from a laptop but not from the cloud runtime, where Google News
+  links never redirected. We switched it off; the agent reads headlines.
 
 ## What's next
 

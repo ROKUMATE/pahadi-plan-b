@@ -162,10 +162,16 @@ Done (docs, branch `a/docs`, not pushed):
   names the day, the safe stop, the next check time and a conditional line; the rejection reason
   is a `RunRecord.plan_notes` line. Three live replays after deploy: 3 of 3 used the model plan.
 - `scripts/demo_reset.py`, `scripts/scheduler.sh`, `scripts/browser_check.py`.
-- The cloud browser tool had never worked: Playwright's node driver needs `libatomic1`, missing in
-  `python:3.12-slim`. Fixed in `agent/Dockerfile`; `USE_BROWSER` stays `true`. Proof: a run with
-  one real news item (no summary) opened a browser session and took 26 s (9.7 s before the fix).
-  No session recording is configured, so there is no replay in the console.
+- **Browser tool is OFF in the cloud (`USE_BROWSER=false`, `infra/agent_stack.py`).** Two bugs were
+  fixed first (Playwright's node driver needs `libatomic1`, now in `agent/Dockerfile`; wait for the
+  Google News redirect). `read_article` now logs one INFO line per call (host, status, title cut to
+  80 chars, chars_returned, duration_ms; never text), and the agent loggers write INFO to stdout (the
+  runtime used to drop all agent INFO). Cloud result on 20 Dec, twice:
+  `host=news.google.com status=200 title="Google News" chars_returned=85`, redirect wait gave up
+  after 10 s. From a laptop the same code reached the article (herzindagi.com, 4000 chars) in 4 of 5
+  runs; the 5th got Google's HTTP 429. So it is unproven in the cloud and costs 15-22 s per item for
+  nothing. To retry: set `"true"`, redeploy `PpbAgent`, `python scripts/browser_check.py`, read the
+  log line. Docs say "built, off" until a log line shows a real article host.
 - `docs/architecture.md` (+ `architecture.png`, rendered with `@mermaid-js/mermaid-cli`),
   `docs/writeup.md` (under 500 words), `docs/video-shotlist.md`, README rewritten, MIT `LICENSE`.
   `prmpts.md` is untracked and gitignored (kept locally).
@@ -177,7 +183,7 @@ Next (see `prmpts.md`, local file):
   Plan B wording (the current ones show the older template text).
 - **P7**: final check before submission (feature freeze 6 pm IST Sun 20 Dec).
 
-Known gaps: no auth on `/replay` and the webhook (only throttling); SES sandbox with a personal
+Known gaps: AgentCore Browser is off (above); no auth on `/replay` and the webhook (only throttling); SES sandbox with a personal
 sender; the guardrail "why" line only appears when the model's Plan B was rejected (the live replays on
 19 Dec all passed first time, so use the mock dashboard to show it); the parser is Nova 2 Lite on a
 prompt only, so the user confirms its days on `/new`; AgentCore console URLs in the shot list are

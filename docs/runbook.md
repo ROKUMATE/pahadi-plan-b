@@ -142,10 +142,14 @@ review step.
 - Agent logs: CloudWatch log group `/aws/bedrock-agentcore/runtimes/ppb_agent-zxGFRi9VtP-DEFAULT`.
 - Collector logs: the `PpbCollector-Logs…` group. Ticks land at :21 and :51 UTC (:51 and :21 IST).
 
-### Try the browser tool once
+### The browser tool (off)
 
-`python scripts/browser_check.py` sends one real news item to the cloud agent so it opens the page in
-an AgentCore Browser session (about 25 s). It can send a real alert if the item is a road report,
+The agent's `read_article` tool (AgentCore Browser) is switched off in the live deployment:
+`USE_BROWSER` is `"false"` in `infra/agent_stack.py`, because from the cloud Google News links never
+reached the article. To try again, set it to `"true"`, redeploy `PpbAgent`, then run
+`python scripts/browser_check.py`, which sends one real news item to the cloud agent (about 25 s), and
+read the `read_article host=… chars_returned=…` line in the agent log group. It needs a real article
+host and thousands of characters to count as working. It can send a real alert if the item is a road report,
 so run `demo_reset.py` afterwards.
 
 ## 4. Stop and restart the whole service
@@ -206,7 +210,7 @@ Before a deploy: `ruff check . && ruff format --check . && pytest -q` and, for `
 ## 6. Cost
 
 - An alert run: about $0.008 in Nova tokens. A tick with nothing new: no model calls.
-- A browser read: about $0.005 in tokens plus AgentCore Browser time.
+- Browser reads are off. If you turn them on: about $0.005 in tokens plus AgentCore Browser time each.
 - Everything else is on-demand and is pennies for a project this size.
 - **If you are not demoing, run `scripts/service.sh stop`.**
 
@@ -233,17 +237,17 @@ The CDK bootstrap stack stays; delete `CDKToolkit` only if you are leaving the a
 
 ## 8. When something breaks
 
-| Symptom                                            | Likely cause and fix                                                                                                                    |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Replay runs but no Telegram alert                  | The state is unchanged: run `demo_reset.py` first. Else check `TELEGRAM_BOT_TOKEN` is in Secrets Manager (section 2, step 3).           |
-| Telegram buttons do nothing                        | Webhook is off or broken: `python scripts/set_webhook.py` and read `last_error_message`.                                                |
-| "Ask hotel" says it could not send                 | SES identities not verified (`python scripts/ses_verify.py`), or the sender is not the verified one.                                    |
-| Dashboard empty or "could not reach the API"       | The API URL or CORS: `PpbApi` must be deployed with the right `-c webOrigin=...`; redeploy the web app after API changes.               |
-| Timeline never updates after Replay                | Look at the agent log group. A Bedrock access error means Nova model access is missing in `us-east-1`.                                  |
-| `cdk deploy` fails at the agent image              | Docker is not running, or no network. Start Docker and rerun.                                                                           |
-| `cdk deploy` says "Other CLIs are reading cdk.out" | Another deploy is still running. Wait for it, or check `ps` for a `cdk` process.                                                        |
-| Deploy bundling error for Lambda                   | `uv` is missing from `PATH` (Docker is the fallback).                                                                                   |
-| `ModuleNotFoundError: No module named 'aws_cdk'`   | No project venv: CDK runs `python3 app.py` with whatever `python3` is on `PATH`. Create `./.venv` (section 1); the scripts then use it. |
-| Something went to `ap-south-1`                     | Your CLI default region leaked in. Always `export PPB_REGION=us-east-1`.                                                                |
-| Dashboard countdown wrong                          | Baked in at build time: rerun `scripts/deploy_web.sh`.                                                                                  |
-| `read_article` errors in the agent log             | Check the image has `libatomic1` (it does since 20 Dec) and run `python scripts/browser_check.py`.                                      |
+| Symptom                                                                    | Likely cause and fix                                                                                                                    |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Replay runs but no Telegram alert                                          | The state is unchanged: run `demo_reset.py` first. Else check `TELEGRAM_BOT_TOKEN` is in Secrets Manager (section 2, step 3).           |
+| Telegram buttons do nothing                                                | Webhook is off or broken: `python scripts/set_webhook.py` and read `last_error_message`.                                                |
+| "Ask hotel" says it could not send                                         | SES identities not verified (`python scripts/ses_verify.py`), or the sender is not the verified one.                                    |
+| Dashboard empty or "could not reach the API"                               | The API URL or CORS: `PpbApi` must be deployed with the right `-c webOrigin=...`; redeploy the web app after API changes.               |
+| Timeline never updates after Replay                                        | Look at the agent log group. A Bedrock access error means Nova model access is missing in `us-east-1`.                                  |
+| `cdk deploy` fails at the agent image                                      | Docker is not running, or no network. Start Docker and rerun.                                                                           |
+| `cdk deploy` says "Other CLIs are reading cdk.out"                         | Another deploy is still running. Wait for it, or check `ps` for a `cdk` process.                                                        |
+| Deploy bundling error for Lambda                                           | `uv` is missing from `PATH` (Docker is the fallback).                                                                                   |
+| `ModuleNotFoundError: No module named 'aws_cdk'`                           | No project venv: CDK runs `python3 app.py` with whatever `python3` is on `PATH`. Create `./.venv` (section 1); the scripts then use it. |
+| Something went to `ap-south-1`                                             | Your CLI default region leaked in. Always `export PPB_REGION=us-east-1`.                                                                |
+| Dashboard countdown wrong                                                  | Baked in at build time: rerun `scripts/deploy_web.sh`.                                                                                  |
+| `read_article` log shows `host=news.google.com` and a few dozen characters | Google's redirect did not finish (or returned HTTP 429). This is why the browser tool is off; see "The browser tool (off)".             |
