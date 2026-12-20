@@ -182,7 +182,7 @@ Done (docs, branch `a/docs`, not pushed):
 
 Next (see `prmpts.md`, local file):
 
-- Record the video from `docs/video-shotlist.md`, then add its link to the README.
+- The demo video is recorded and linked from the README and `docs/writeup.md`.
 - Re-shoot `docs/screenshots/` with `scripts/screenshots.py` if you want them to show the newer
   Plan B wording (the current ones show the older template text).
 - **P7**: final check before submission (feature freeze 6 pm IST Sun 20 Dec).
@@ -197,11 +197,10 @@ Done (coverage UX, branch `a/coverage-ux`, web only): the setup page shows "Wher
 watches" (panel, mini-map and places per stretch from `src/data/coverage.json`, also on the
 not-covered card and a "Covered routes" section on Home), an itinerary guide with two examples, and
 a cleaner review step (unmonitored days hide road chips, monitored days show selected ones, a
-banner link opens the covered places, long labels are shortened). Open item: the parser prompt
-drops later days of long multi-line texts and echoes a dated label example; the fix is committed
-on `a/parse-prompt` (not merged, not deployed: it needs a `PpbApi` deploy).
+banner link opens the covered places, long labels are shortened). The parser prompt now asks for
+every day of the text and for labels without dates (merged and deployed on `PpbApi`).
 
-Known gaps: AgentCore Browser is off (above); no auth on `/replay` and the webhook (only throttling); SES sandbox with a personal
+Known gaps: AgentCore Browser is off (above); no auth on the API routes incl. `/replay` (only throttling; the webhook checks Telegram's secret token); SES sandbox with a personal
 sender; the guardrail "why" line only appears when the model's Plan B was rejected (the live replays on
 19 Dec all passed first time, so use the mock dashboard to show it); the parser is Nova 2 Lite on a
 prompt only, so the user confirms its days on `/new`; AgentCore console URLs in the shot list are

@@ -10,8 +10,10 @@ The web app reads it as `VITE_API_URL`.
 
 ## Authentication
 
-- The trip and replay routes have no authentication yet; this is hackathon scope. CORS allows
-  `GET`/`POST` from any origin.
+- The trip, parse, email-status and replay routes have no authentication yet; this is hackathon
+  scope. They are throttled (5 requests/s, burst 10). CORS allows only the Amplify site and
+  `http://localhost:5173` when deployed with `-c webOrigin=...` (as the live deployment is), and
+  any origin otherwise. CORS does not stop non-browser clients.
 - The Telegram webhook only accepts requests whose `X-Telegram-Bot-Api-Secret-Token` header equals
   the Secrets Manager secret `ppb/telegram-webhook-secret`. `scripts/set_webhook.py` registers that
   same value with Telegram.

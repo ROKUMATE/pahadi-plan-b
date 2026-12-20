@@ -244,6 +244,7 @@ def test_handler_schedule_event_runs_a_tick(monkeypatch):
 
 
 def test_agentcore_client_waits_and_never_retries(monkeypatch):
+    monkeypatch.delenv("AWS_PROFILE", raising=False)  # a developer's profile must not be needed
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "x")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "y")
     client = h.AgentCoreInvoker().client

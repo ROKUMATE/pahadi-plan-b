@@ -7,7 +7,7 @@
 |                  |                                                                                  |
 | ---------------- | -------------------------------------------------------------------------------- |
 | **Live demo**    | https://main.d1prw1jj8bmdmo.amplifyapp.com (demo trip: `/trip/fam-manali-dec26`) |
-| **Demo video**   | _link to be added before submission_                                             |
+| **Demo video**   | https://www.youtube.com/watch?v=xLJsMR6qh5M                                      |
 | **Writeup**      | [docs/writeup.md](docs/writeup.md)                                               |
 | **Architecture** | [docs/architecture.md](docs/architecture.md)                                     |
 
@@ -47,7 +47,9 @@ day's drive is blocked, it drafts a message to your hotel, which goes out only a
 | AWS Amplify Hosting          | Serves the React dashboard                                                               |
 | Amazon CloudWatch            | Logs for every function and the agent runtime                                            |
 
-Everything is defined in CDK (`infra/`, four stacks) and runs in `us-east-1`.
+The backend is defined in CDK (`infra/`, four stacks) and runs in `us-east-1`. Three things are not
+in CDK: the Amplify site (`scripts/deploy_web.sh` publishes it), the SES sender and hotel identities
+(`scripts/ses_verify.py`), and the Telegram bot token (put in Secrets Manager by hand).
 
 ## How the agent decides
 
@@ -104,8 +106,9 @@ reason is stored on the run and shown in the dashboard's "why".
 - **One corridor today** (Delhi to Manali to Atal Tunnel to Sissu/Keylong). An itinerary elsewhere
   is refused with a "not covered yet" message. One that is partly on the corridor is accepted, and
   the days off it are shown greyed out and are not watched.
-- **No sign-in** on the demo endpoints (`/replay`, the webhook): they are throttled, not
-  authenticated.
+- **No sign-in on the API.** Anyone with the URL can read the demo trip, create trips, parse an
+  itinerary (which spends Bedrock tokens) and start a `/replay`. The routes are throttled, not
+  authenticated. Only the Telegram webhook is checked, against Telegram's secret token.
 - **SES sandbox in the demo.** Emails reach verified addresses only, from a personal sender. The
   setup page warns when the hotel email isn't verified, and approving a request to such an address
   shows "Couldn't send" in Telegram and FAILED on the dashboard. We never verify addresses for you.

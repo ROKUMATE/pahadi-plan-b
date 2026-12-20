@@ -1,5 +1,7 @@
 # Pahadi Plan B
 
+Demo video: https://www.youtube.com/watch?v=xLJsMR6qh5M
+
 ## Problem
 
 On 5 December 2026 more than 200 vehicles spent a night stranded near the Atal Tunnel after snow.
@@ -44,7 +46,7 @@ tokens.
 
 ## What's next
 
-More corridors. Parsing SACHET's Hindi CAP files, which we mostly miss today. Sign-in for the web
+More corridors; it watches one today. Parsing SACHET's Hindi CAP files, which we mostly miss today. Sign-in for the web
 app and replay endpoint.
 
 ## AI tools used
