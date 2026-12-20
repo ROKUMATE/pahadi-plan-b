@@ -477,7 +477,9 @@ def _later_clear_day(days: list[TripDay], decision: Decision, after: TripDay) ->
         (
             d
             for d in days
-            if d.date > after.date and all(decision.bands.get(s) == "green" for s in d.segment_ids)
+            if d.date > after.date
+            and d.segment_ids  # a day off the monitored route is not a known-clear road
+            and all(decision.bands.get(s) == "green" for s in d.segment_ids)
         ),
         None,
     )

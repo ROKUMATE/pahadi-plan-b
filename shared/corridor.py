@@ -137,3 +137,72 @@ def match_districts(text: str) -> list[str]:
         for seg_id in DISTRICT_SEGMENTS[district]
     }
     return sorted(hits, key=_SEGMENT_ORDER.__getitem__)
+
+
+# --- Places along the corridor, for checking what an itinerary really covers ---------------------
+# Positions: a town is an integer k (Delhi 0 ... Keylong 8); segment i runs from position i to
+# i + 1; a village between two towns is k + 0.5 and belongs to segment k.
+# Atal Tunnel is one position (6): SOL-ATS arrives at it, ATN-SIS leaves it.
+PLACE_POSITIONS: list[tuple[float, list[str]]] = [
+    (0, ["Delhi", "New Delhi"]),
+    (0.5, ["Ambala", "Panipat", "NH44"]),
+    (1, ["Chandigarh"]),
+    (1.5, ["Kiratpur", "Swarghat", "Bilaspur"]),
+    (2, ["Mandi"]),
+    (2.5, ["Pandoh", "Aut", "Aut tunnel"]),
+    (3, ["Kullu", "Bhuntar"]),
+    (3.5, ["Patlikuhal", "Naggar"]),
+    (4, ["Manali"]),
+    (4.5, ["Palchan"]),
+    (5, ["Solang", "Solang Nala"]),
+    (5.5, ["Dhundhi", "Marhi", "South Portal"]),
+    (6, ["Atal Tunnel", "Rohtang Tunnel"]),
+    (6.5, ["Lahaul", "North Portal"]),
+    (7, ["Sissu"]),
+    (7.5, ["Tandi", "Gramphu", "Koksar"]),
+    (8, ["Keylong"]),
+]
+_PLACE_PATTERNS: list[tuple[float, re.Pattern[str]]] = [
+    (pos, _alias_pattern(names)) for pos, names in PLACE_POSITIONS
+]
+
+
+def corridor_positions(text: str) -> set[float]:
+    """Positions of the corridor places named in ``text`` (empty if none)."""
+    return {pos for pos, pattern in _PLACE_PATTERNS if pattern.search(text or "")}
+
+
+def _arrival(position: float) -> int | None:
+    """The segment that leads into a position (a town) or contains it (a village)."""
+    if position != int(position):
+        return int(position)
+    return int(position) - 1 if position >= 1 else None
+
+
+def allowed_segment_ids(
+    day: set[float], trip: set[float], proposed: list[str] | tuple[str, ...] = ()
+) -> list[str]:
+    """Segments a day may use, given the corridor places named that day and anywhere in the trip.
+
+    Two or more places that day: every segment between the first and the last (so a drive past
+    unnamed towns counts). One place: the segment into it, plus any earlier segments in
+    ``proposed`` that form an unbroken chain into it and start at a place the trip names (a
+    "Sissu snow day" starts in Manali because Manali is named on another day). None: nothing.
+    Delhi alone is not on a monitored road.
+    """
+    if not day:
+        return []
+    lo, hi = min(day), max(day)
+    if lo != hi:
+        return [SEGMENTS[i]["id"] for i in range(len(SEGMENTS)) if i + 1 > lo and i < hi]
+    last = _arrival(hi)
+    if last is None:
+        return []
+    index = {seg["id"]: i for i, seg in enumerate(SEGMENTS)}
+    wanted = {index[s] for s in proposed if s in index}
+    chain = [last]
+    while chain[0] - 1 in wanted:
+        chain.insert(0, chain[0] - 1)
+    while len(chain) > 1 and float(chain[0]) not in trip:  # must start at a place the trip names
+        chain.pop(0)
+    return [SEGMENTS[i]["id"] for i in chain]

@@ -83,8 +83,11 @@ class Store(Protocol):
     def list_drafts(self, trip_id: str) -> list[Draft]: ...
     def list_runs(self, trip_id: str, limit: int = 50) -> list[RunRecord]: ...
     def find_draft(self, draft_id: str) -> Draft | None: ...
-    def set_draft_status(self, draft: Draft, status: DraftStatus, *, expect: DraftStatus) -> bool:
-        """Atomically move ``draft`` from ``expect`` to ``status``; False if it wasn't."""
+    def set_draft_status(
+        self, draft: Draft, status: DraftStatus, *, expect: DraftStatus, reason: str | None = None
+    ) -> bool:
+        """Atomically move ``draft`` from ``expect`` to ``status`` (with a ``reason`` for FAILED);
+        False if it wasn't in ``expect``."""
         ...
 
 
@@ -296,11 +299,13 @@ class LocalStore:
         value = next(found, None)
         return Draft.model_validate(value) if value else None
 
-    def set_draft_status(self, draft: Draft, status: DraftStatus, *, expect: DraftStatus) -> bool:
+    def set_draft_status(
+        self, draft: Draft, status: DraftStatus, *, expect: DraftStatus, reason: str | None = None
+    ) -> bool:
         current = self.get_draft(draft.trip_id, draft.draft_id)
         if current is None or current.status != expect:
             return False
-        self.put_draft(current.model_copy(update={"status": status}))
+        self.put_draft(current.model_copy(update={"status": status, "status_reason": reason}))
         return True
 
 
@@ -568,7 +573,9 @@ class DynamoStore:
         pointer = self._get(keys.draft_pk(draft_id), keys.meta_sk())
         return self.get_draft(pointer["trip_id"], draft_id) if pointer else None
 
-    def set_draft_status(self, draft: Draft, status: DraftStatus, *, expect: DraftStatus) -> bool:
+    def set_draft_status(
+        self, draft: Draft, status: DraftStatus, *, expect: DraftStatus, reason: str | None = None
+    ) -> bool:
         from botocore.exceptions import ClientError
 
         try:
@@ -577,10 +584,10 @@ class DynamoStore:
                     keys.PK_ATTR: keys.trip_pk(draft.trip_id),
                     keys.SK_ATTR: keys.draft_sk(draft.draft_id),
                 },
-                UpdateExpression="SET #s = :new",
+                UpdateExpression="SET #s = :new, status_reason = :reason",
                 ConditionExpression="#s = :expect",
                 ExpressionAttributeNames={"#s": "status"},
-                ExpressionAttributeValues={":new": status, ":expect": expect},
+                ExpressionAttributeValues={":new": status, ":expect": expect, ":reason": reason},
             )
         except ClientError as exc:
             if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":

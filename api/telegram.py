@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 
+from api.ses import NOT_VERIFIED_REASON, NotVerified
 from shared import config
 from shared.schemas import Draft
 from shared.store import Store
@@ -34,6 +35,7 @@ DRAFT_ID = re.compile(r"^[0-9a-f]{12}$")
 
 ACKNOWLEDGED = "✅ Acknowledged"
 SENT_TO_HOTEL = "📨 Sent to hotel"
+FAILED_NOT_VERIFIED = "⚠️ Couldn't send: this address isn't verified in demo mode"
 IGNORED = "Ignored"
 
 _secret_cache: dict[str, str] = {}
@@ -178,11 +180,23 @@ class CallbackHandler:
         if draft.status == "IGNORED":
             self.telegram.answer(callback_id, "You ignored this draft")
             return "approve:ignored"
+        if draft.status == "FAILED":
+            self.telegram.answer(callback_id, "This email couldn't be sent")
+            self._update(message, FAILED_NOT_VERIFIED, ("approve:", "ignore:"))
+            return "approve:already-failed"
         if not self.store.set_draft_status(draft, "SENT", expect="PENDING"):
             self.telegram.answer(callback_id, "Already handled")  # a concurrent tap won
             return "approve:race"
         try:
             ses_id = self.send_draft(draft)
+        except NotVerified:
+            # Retrying cannot help: the address has to be verified first. Say so, and keep the
+            # reason on the draft so the dashboard timeline shows it.
+            logger.warning("draft %s not sent: recipient not verified in SES", draft.draft_id)
+            self.store.set_draft_status(draft, "FAILED", expect="SENT", reason=NOT_VERIFIED_REASON)
+            self.telegram.answer(callback_id, "Couldn't send: address not verified (demo mode)")
+            self._update(message, FAILED_NOT_VERIFIED, ("approve:", "ignore:"))
+            return "approve:not-verified"
         except Exception:
             logger.exception("sending draft %s failed", draft.draft_id)
             self.store.set_draft_status(draft, "PENDING", expect="SENT")

@@ -45,16 +45,18 @@ class FakeTable:
         ExpressionAttributeNames: dict,
         ExpressionAttributeValues: dict,
     ) -> None:
-        """Only the shape set_draft_status uses: SET #a = :new IF #a = :expect."""
+        """Only set_draft_status's shape: SET status and status_reason IF status = :expect."""
         from botocore.exceptions import ClientError
 
-        assert UpdateExpression == "SET #s = :new" and ConditionExpression == "#s = :expect"
+        assert UpdateExpression == "SET #s = :new, status_reason = :reason"
+        assert ConditionExpression == "#s = :expect"
         attr = ExpressionAttributeNames["#s"]
         item = self.items.get((Key["PK"], Key["SK"]))
         if item is None or item.get(attr) != ExpressionAttributeValues[":expect"]:
             error = {"Error": {"Code": "ConditionalCheckFailedException", "Message": "no"}}
             raise ClientError(error, "UpdateItem")
         item[attr] = ExpressionAttributeValues[":new"]
+        item["status_reason"] = ExpressionAttributeValues[":reason"]
 
     def batch_writer(self):
         return self

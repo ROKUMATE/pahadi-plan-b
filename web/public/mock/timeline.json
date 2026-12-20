@@ -76,7 +76,8 @@
       "subject": "Request to swap our 27 and 28 December excursions",
       "body": "Hello Snowline team,\n\nWe are staying with you from 26 to 29 December (booking ref FAM-1226). The road beyond the Atal Tunnel towards Sissu is currently open to 4x4 vehicles only after fresh snow, so could you please move our Sissu excursion from 27 December to 28 December, and bring our Solang Nala activity package forward to 27 December?\n\nIf the Sissu trip on the 28th needs a 4x4 taxi, please let us know the extra cost.\n\nThank you,\nGuest, booking FAM-1226",
       "status": "PENDING",
-      "created_at": "2026-12-26T17:10:00+05:30"
+      "created_at": "2026-12-26T17:10:00+05:30",
+      "status_reason": null
     },
     {
       "kind": "run",
@@ -211,7 +212,8 @@
       "subject": "Request to swap our 27 and 28 December excursions",
       "body": "Hello Snowline team,\n\nWe are staying with you from 26 to 29 December (booking ref FAM-1226). The road beyond the Atal Tunnel towards Sissu is currently open to 4x4 vehicles only after fresh snow, so could you please move our Sissu excursion from 27 December to 28 December, and bring our Solang Nala activity package forward to 27 December?\n\nIf the Sissu trip on the 28th needs a 4x4 taxi, please let us know the extra cost.\n\nThank you,\nGuest, booking FAM-1226",
       "status": "PENDING",
-      "created_at": "2026-12-26T17:10:00+05:30"
+      "created_at": "2026-12-26T17:10:00+05:30",
+      "status_reason": null
     }
   ]
 }

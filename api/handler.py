@@ -20,7 +20,14 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from api import ses
-from api.parse import TEXT_MAX_CHARS, ParseError, ParseUnavailable, parse_itinerary
+from api.parse import (
+    TEXT_MAX_CHARS,
+    NotCovered,
+    ParseError,
+    ParseUnavailable,
+    not_covered_message,
+    parse_itinerary,
+)
 from api.telegram import CallbackHandler, TelegramApi, handle_update, read_secret, verify_webhook
 from shared import config
 from shared.schemas import Decision, Draft, RunRecord, SegmentId, Trip, TripDay, Vehicle
@@ -42,6 +49,9 @@ class Services:
     webhook_secret: Callable[[], str]
     collector_function: str
     bedrock: Any = None  # bedrock-runtime client, built on first use (itinerary parser)
+    email_status: Callable[[str], str] = (
+        ses.identity_status
+    )  # "verified" | "unverified" | "invalid"
 
 
 _services: Services | None = None
@@ -75,7 +85,7 @@ class _Body(BaseModel):
 
 class NewDay(_Body):
     date: date
-    segment_ids: list[SegmentId] = Field(min_length=1, max_length=8)
+    segment_ids: list[SegmentId] = Field(max_length=8)  # [] = not on a monitored route
     activity: str = Field(min_length=1, max_length=300)
 
 
@@ -149,6 +159,8 @@ def create_trip(event: dict, svc: Services) -> dict:
         raise HttpError(400, "days must have distinct dates")
     if min(dates) < body.start_date:
         raise HttpError(400, "a day is before start_date")
+    if not any(d.segment_ids for d in body.days):
+        raise HttpError(422, not_covered_message([]), {"coverage": "none", "places": []})
     trip = Trip(
         trip_id=new_trip_id(body.label),
         chat_id=body.chat_id,
@@ -165,8 +177,31 @@ def create_trip(event: dict, svc: Services) -> dict:
     svc.store.put_trip(trip, days)
     return respond(
         201,
-        {"trip": trip.model_dump(mode="json"), "days": [d.model_dump(mode="json") for d in days]},
+        {
+            "trip": trip.model_dump(mode="json"),
+            "days": [d.model_dump(mode="json") for d in days],
+            # None when there is no hotel email. "unverified": SES (sandbox) won't send to it.
+            "hotel_email_status": _email_status(svc, trip.hotel_email),
+        },
     )
+
+
+def _email_status(svc: Services, address: str | None) -> str | None:
+    if not address:
+        return None
+    try:
+        return svc.email_status(address)
+    except Exception:  # never fail a trip because SES could not be asked
+        logger.exception("could not check the SES identity")
+        return "unknown"
+
+
+def email_status(event: dict, svc: Services) -> dict:
+    """Is this address a verified SES identity? Read-only: it never sends or verifies anything."""
+    address = ((event.get("queryStringParameters") or {}).get("address") or "").strip()
+    if not address:
+        raise HttpError(400, "address is required")
+    return respond(200, {"status": _email_status(svc, address)})
 
 
 def parse_trip(event: dict, svc: Services) -> dict:
@@ -180,6 +215,8 @@ def parse_trip(event: dict, svc: Services) -> dict:
         svc.bedrock = boto3.client("bedrock-runtime", region_name=config.REGION)
     try:
         parsed = parse_itinerary(svc.bedrock, body.text)
+    except NotCovered as exc:
+        raise HttpError(422, str(exc), {"coverage": "none", "places": exc.places}) from None
     except ParseError as exc:
         raise HttpError(422, str(exc)) from None
     except ParseUnavailable:
@@ -263,6 +300,7 @@ def telegram_webhook(event: dict, svc: Services) -> dict:
 ROUTES: dict[str, Callable[[dict, Services], dict]] = {
     "POST /trips": create_trip,
     "POST /trips/parse": parse_trip,
+    "GET /email-status": email_status,
     "GET /trips/{trip_id}": get_trip,
     "GET /trips/{trip_id}/timeline": get_timeline,
     "POST /replay": start_replay,

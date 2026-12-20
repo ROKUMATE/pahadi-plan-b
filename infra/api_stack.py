@@ -20,6 +20,7 @@ from shared.keys import BUCKET_ENV, TABLE_NAME_ENV
 ROUTES = [
     ("/trips", apigwv2.HttpMethod.POST),
     ("/trips/parse", apigwv2.HttpMethod.POST),
+    ("/email-status", apigwv2.HttpMethod.GET),
     ("/trips/{trip_id}", apigwv2.HttpMethod.GET),
     ("/trips/{trip_id}/timeline", apigwv2.HttpMethod.GET),
     ("/replay", apigwv2.HttpMethod.POST),
@@ -102,6 +103,13 @@ class ApiStack(Stack):
             iam.PolicyStatement(
                 sid="SendHotelEmail",
                 actions=["ses:SendEmail"],  # sesv2 SendEmail
+                resources=[f"arn:aws:ses:{region}:{account}:identity/*"],
+            )
+        )
+        function.add_to_role_policy(
+            iam.PolicyStatement(
+                sid="CheckHotelEmailIdentity",  # read-only: GET /email-status, never creates one
+                actions=["ses:GetEmailIdentity"],
                 resources=[f"arn:aws:ses:{region}:{account}:identity/*"],
             )
         )

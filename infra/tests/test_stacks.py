@@ -166,6 +166,7 @@ def test_api(templates):
     assert keys == {
         "POST /trips",
         "POST /trips/parse",
+        "GET /email-status",
         "GET /trips/{trip_id}",
         "GET /trips/{trip_id}/timeline",
         "POST /replay",
@@ -187,9 +188,12 @@ def test_api(templates):
             },
         },
     )
-    assert {"ses:SendEmail", "lambda:InvokeFunction", "secretsmanager:GetSecretValue"} <= (
-        policy_actions(api)
-    )
+    assert {
+        "ses:SendEmail",
+        "ses:GetEmailIdentity",
+        "lambda:InvokeFunction",
+        "secretsmanager:GetSecretValue",
+    } <= (policy_actions(api))
     assert "bedrock:InvokeModel" in policy_actions(api)
     api.has_resource_properties(
         "AWS::IAM::Policy",

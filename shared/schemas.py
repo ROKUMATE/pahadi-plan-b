@@ -23,7 +23,7 @@ SourceType = Literal["police", "sachet", "imd", "news"]
 Band = Literal["green", "amber", "red"]
 Vehicle = Literal["2wd", "4x4"]
 FeedName = Literal["openmeteo", "sachet", "imd", "news", "replay"]
-DraftStatus = Literal["PENDING", "SENT", "IGNORED"]
+DraftStatus = Literal["PENDING", "SENT", "IGNORED", "FAILED"]
 
 RED_AT = 0.6
 AMBER_AT = 0.3
@@ -77,7 +77,8 @@ class Trip(_Contract):
 class TripDay(_Contract):
     trip_id: str
     date: date
-    segment_ids: list[SegmentId] = Field(min_length=1)  # in driving order for that day
+    # in driving order for that day; empty when the day is not on a monitored route
+    segment_ids: list[SegmentId] = Field(default_factory=list)
     activity: str
 
 
@@ -181,6 +182,7 @@ class Draft(_Contract):
     body: str
     status: DraftStatus
     created_at: AwareDatetime
+    status_reason: str | None = Field(default=None, max_length=200)  # why it is FAILED
 
 
 def band_for(risk: float) -> Band:

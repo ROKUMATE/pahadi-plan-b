@@ -9,13 +9,20 @@ a wrong proposal, which pydantic and the corridor ids then reject or the user co
 import json
 import logging
 import os
+import re
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from shared import config
-from shared.corridor import DISTRICT_SEGMENTS, IST, SEGMENTS
+from shared.corridor import (
+    DISTRICT_SEGMENTS,
+    IST,
+    SEGMENTS,
+    allowed_segment_ids,
+    corridor_positions,
+)
 from shared.schemas import SegmentId
 
 logger = logging.getLogger(__name__)
@@ -34,16 +41,35 @@ class NoItinerary(ParseError):
     """The model found no trip days in the text: asking again won't help."""
 
 
+class NotCovered(ParseError):
+    """The itinerary has no day on the monitored corridor (HTTP 422, with the places found)."""
+
+    def __init__(self, places: list[str]) -> None:
+        self.places = places
+        super().__init__(not_covered_message(places))
+
+
 class ParseUnavailable(Exception):
     """Bedrock could not be reached or refused the call (HTTP 502)."""
+
+
+NOT_MONITORED = "Not on a monitored route"
+CORRIDOR_NAME = "Delhi–Manali–Atal Tunnel–Lahaul"
+
+
+def not_covered_message(places: list[str]) -> str:
+    where = f"Your route ({', '.join(places)}) isn't" if places else "Your route isn't"
+    return f"Pahadi Plan B currently watches the {CORRIDOR_NAME} corridor. {where} covered yet."
 
 
 class ParsedDay(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     date: date
-    segment_ids: list[SegmentId] = Field(min_length=1, max_length=8)
+    places: list[str] = Field(max_length=10)  # place names the text gives for this day
+    segment_ids: list[SegmentId] = Field(max_length=8)  # empty when off the monitored route
     activity: str = Field(min_length=1, max_length=300)
+    note: str | None = Field(default=None, max_length=80)
 
 
 class ParsedItinerary(BaseModel):
@@ -52,6 +78,8 @@ class ParsedItinerary(BaseModel):
     label: str = Field(min_length=1, max_length=120)
     vehicle: Literal["2wd", "4x4"] | None = None
     days: list[ParsedDay] = Field(min_length=1, max_length=MAX_DAYS)
+    coverage: Literal["full", "partial", "none"] = "full"  # set by ground(), not the model
+    places: list[str] = Field(default_factory=list)  # every place found, for the "not covered" note
 
     @model_validator(mode="after")
     def _distinct_dates(self) -> "ParsedItinerary":
@@ -84,16 +112,22 @@ District names cover: {"; ".join(f"{d}: {', '.join(s)}" for d, s in DISTRICT_SEG
 
 JSON shape:
 {{"label": "short trip name", "vehicle": "2wd" | "4x4" | null,
-  "days": [{{"date": "YYYY-MM-DD", "segment_ids": ["..."], "activity": "short plain text"}}]}}
+  "days": [{{"date": "YYYY-MM-DD", "places": ["..."], "segment_ids": ["..."],
+            "activity": "short plain text"}}]}}
 
 Rules:
 - One entry per calendar day that is mentioned, dates as YYYY-MM-DD. When the year is missing use \
 the next occurrence of that date on or after TODAY.
-- segment_ids: the corridor segments that day's driving uses, in driving order. Going toward \
+- places: every place name the text gives for that day, spelled as in the text (for "Gwalior to \
+Dehradun" that is ["Gwalior", "Dehradun"]). Never add a place the text does not name. The trip \
+may be anywhere in India: most itineraries are NOT on the corridor above.
+- segment_ids: ONLY for a day whose places are on the corridor above. If none of that day's places \
+is on the corridor (for example Dehradun, Mussoorie, Shimla, Gwalior), use [] and do not guess. \
+Otherwise the corridor segments that day's driving uses, in driving order. Going toward \
 Delhi, list them in the reverse direction (Manali → Delhi is KUL-MNL, MANDI-KUL, CHD-MANDI, \
 DEL-CHD). A day trip out and back lists the segments once, going out. A day that stays in one \
 place uses the one segment that leads into that place (for example MNL-SOL for Solang). Never \
-invent ids and never leave the list empty.
+invent ids.
 - Segments are the road actually driven that day, starting from where the day starts. A day trip \
 from Manali to Sissu drives MNL-SOL, SOL-ATS, ATN-SIS (all three, out only). Manali to Solang is \
 MNL-SOL. Delhi to Manali is DEL-CHD, CHD-MANDI, MANDI-KUL, KUL-MNL. Manali to Keylong is \
@@ -128,6 +162,43 @@ def _answer(reply: str) -> ParsedItinerary:
     if isinstance(data, dict) and "error" in data and "days" not in data:
         raise NoItinerary(str(data["error"])[:120])
     return ParsedItinerary.model_validate(data)
+
+
+def _in_text(place: str, text: str) -> bool:
+    """True if ``place`` really appears in the pasted text (the model may not invent places)."""
+    words = place.split()
+    return bool(words) and bool(
+        re.search(r"[\s\-]+".join(re.escape(w) for w in words), text, re.IGNORECASE)
+    )
+
+
+def ground(parsed: ParsedItinerary, text: str) -> ParsedItinerary:
+    """Check the model's days against the corridor with plain code, and set ``coverage``.
+
+    A place counts only if it is in the pasted text. A day keeps only the segments that its own
+    corridor places (or the trip's, for a day that starts where the trip already was) allow, in the
+    model's order. A day with no corridor place gets no segments and a note. Returns ``parsed``.
+    """
+    for day in parsed.days:
+        day.places = [p.strip() for p in day.places if p.strip() and _in_text(p.strip(), text)]
+    trip_positions = set().union(*(corridor_positions(" ; ".join(d.places)) for d in parsed.days))
+    for day in parsed.days:
+        allowed = allowed_segment_ids(
+            corridor_positions(" ; ".join(day.places)), trip_positions, day.segment_ids
+        )
+        kept = [s for s in day.segment_ids if s in allowed]
+        day.segment_ids = kept or allowed
+        day.note = None if day.segment_ids else NOT_MONITORED
+    seen: dict[str, str] = {}
+    for day in parsed.days:
+        for place in day.places:
+            seen.setdefault(place.casefold(), place)
+    parsed.places = list(seen.values())
+    monitored = sum(1 for d in parsed.days if d.segment_ids)
+    parsed.coverage = (
+        "none" if monitored == 0 else "full" if monitored == len(parsed.days) else "partial"
+    )
+    return parsed
 
 
 def _reply_text(response: dict) -> str:
@@ -171,9 +242,13 @@ def parse_itinerary(client: Any, text: str, today: date | None = None) -> Parsed
             logger.exception("itinerary parse: model call failed")
             raise ParseUnavailable(type(exc).__name__) from exc
         try:
-            parsed = _answer(reply)
+            parsed = ground(_answer(reply), text)
             _check_dates(parsed, today)
+            if parsed.coverage == "none":
+                raise NotCovered(parsed.places)
             return parsed
+        except NotCovered:
+            raise
         except NoItinerary as exc:
             raise ParseError(f"no itinerary found in that text ({exc})") from None
         except (ValueError, ValidationError) as exc:  # JSONDecodeError is a ValueError

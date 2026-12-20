@@ -114,9 +114,13 @@ def build() -> dict[Path, Any]:
         Path("public/mock/parse.json"): {
             "label": "Delhi to Manali, 26-29 Dec",
             "vehicle": None,
+            "coverage": "full",
+            "places": ["Delhi", "Manali", "Sissu", "Solang"],
             "days": [
                 {
                     "date": d.date.isoformat(),
+                    "places": [],
+                    "note": None,
                     "segment_ids": d.segment_ids,
                     "activity": d.activity,
                 }

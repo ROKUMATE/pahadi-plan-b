@@ -442,3 +442,115 @@ def test_ses_placeholder_recipient(monkeypatch):
     monkeypatch.delenv("SENDER_EMAIL", raising=False)
     with pytest.raises(ses.SendError):
         ses.send_draft(DRAFT, client=FakeSes())
+
+
+# --- SES sandbox: unverified recipients --------------------------------------------------------
+
+
+class SandboxSes:
+    """A fake SESv2 client: only the addresses in ``verified`` are verified identities."""
+
+    def __init__(self, verified: set[str] = frozenset()) -> None:
+        self.verified, self.calls = set(verified), []
+
+    def get_email_identity(self, EmailIdentity: str) -> dict:
+        from botocore.exceptions import ClientError
+
+        if EmailIdentity not in self.verified:
+            raise ClientError({"Error": {"Code": "NotFoundException", "Message": "no"}}, "Get")
+        return {"VerifiedForSendingStatus": True}
+
+    def send_email(self, **kwargs):
+        from botocore.exceptions import ClientError
+
+        (to,) = kwargs["Destination"]["ToAddresses"]
+        if to not in self.verified:
+            message = f"Email address is not verified. The following identities failed: {to}"
+            raise ClientError({"Error": {"Code": "MessageRejected", "Message": message}}, "Send")
+        self.calls.append(kwargs)
+        return {"MessageId": "m-1"}
+
+
+def test_identity_status():
+    client = SandboxSes({"ok@example.com", "example.org"})
+    assert ses.identity_status("ok@example.com", client) == "verified"
+    assert ses.identity_status("anyone@example.org", client) == "verified"  # verified domain
+    assert ses.identity_status("nope@example.com", client) == "unverified"
+    assert ses.identity_status("not an address", client) == "invalid"
+
+
+def test_ses_rejection_is_a_distinct_error_and_hides_the_address():
+    draft = DRAFT.model_copy(update={"to": "stranger@hotel.example"})
+    with pytest.raises(ses.NotVerified) as raised:
+        ses.send_draft(draft, sender="a@example.com", client=SandboxSes())
+    assert "stranger" not in str(raised.value) and "stranger" not in repr(raised.value.__cause__)
+
+
+def test_email_status_route(svc):
+    svc.email_status = lambda address: ses.identity_status(address, SandboxSes({"ok@example.com"}))
+    event = {
+        "routeKey": "GET /email-status",
+        "queryStringParameters": {"address": "ok@example.com"},
+    }
+    response = h.handler(event, None, svc)
+    assert json.loads(response["body"]) == {"status": "verified"}
+    event["queryStringParameters"] = {"address": "x@example.com"}
+    assert json.loads(h.handler(event, None, svc)["body"]) == {"status": "unverified"}
+    event["queryStringParameters"] = {}
+    assert h.handler(event, None, svc)["statusCode"] == 400
+
+
+def test_create_trip_reports_the_hotel_email_status(svc):
+    svc.email_status = lambda address: ses.identity_status(address, SandboxSes({"ok@example.com"}))
+    unverified = call(svc, "POST /trips", {**NEW_TRIP, "hotel_email": "who@example.com"})
+    assert unverified[0] == 201 and unverified[1]["hotel_email_status"] == "unverified"
+    verified = call(svc, "POST /trips", {**NEW_TRIP, "hotel_email": "ok@example.com"})
+    assert verified[1]["hotel_email_status"] == "verified"
+    assert call(svc, "POST /trips", NEW_TRIP)[1]["hotel_email_status"] is None
+
+    def down(address):
+        raise RuntimeError("SES unreachable")
+
+    svc.email_status = down
+    status, body = call(svc, "POST /trips", {**NEW_TRIP, "hotel_email": "ok@example.com"})
+    assert status == 201 and body["hotel_email_status"] == "unknown"  # the trip is still created
+
+
+def test_create_trip_with_no_monitored_day_is_422(svc):
+    off = {**NEW_TRIP, "days": [{"date": "2026-12-26", "segment_ids": [], "activity": "Mussoorie"}]}
+    status, body = call(svc, "POST /trips", off)
+    assert status == 422 and "isn't covered yet" in body["error"]
+    mixed = {
+        **NEW_TRIP,
+        "days": [
+            *NEW_TRIP["days"],
+            {"date": "2026-12-28", "segment_ids": [], "activity": "Shimla"},
+        ],
+    }
+    status, body = call(svc, "POST /trips", mixed)
+    assert status == 201 and body["days"][-1]["segment_ids"] == []
+
+
+def test_approve_to_an_unverified_address_marks_the_draft_failed(svc):
+    def send(draft):
+        return ses.send_draft(draft, sender="a@example.com", client=SandboxSes())
+
+    svc.send_draft = send
+    assert webhook(svc, update("approve:a1b2c3d4e5f6"))[0] == 200
+    draft = svc.store.find_draft("a1b2c3d4e5f6")
+    assert draft.status == "FAILED" and draft.status_reason == ses.NOT_VERIFIED_REASON
+    assert "verified" in svc.telegram.answers[-1][1]
+    ((_, text, rows),) = svc.telegram.edits
+    assert text.endswith("⚠️ Couldn't send: this address isn't verified in demo mode")
+    assert [b["callback_data"] for row in rows for b in row] == ["ack:fam-1:20261219T100000Z"]
+
+    assert webhook(svc, update("approve:a1b2c3d4e5f6"))[0] == 200  # a second tap does not resend
+    assert svc.store.find_draft("a1b2c3d4e5f6").status == "FAILED"
+    assert svc.telegram.answers[-1][1] == "This email couldn't be sent"
+
+
+def test_failed_draft_shows_in_the_timeline_with_its_reason(svc):
+    assert svc.store.set_draft_status(DRAFT, "FAILED", expect="PENDING", reason="because")
+    _, body = call(svc, "GET /trips/{trip_id}/timeline", path={"trip_id": "fam-1"})
+    (draft,) = body["drafts"]
+    assert draft["status"] == "FAILED" and draft["status_reason"] == "because"
