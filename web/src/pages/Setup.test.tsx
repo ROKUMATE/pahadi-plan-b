@@ -199,3 +199,101 @@ describe("Setup: start watching", () => {
     );
   });
 });
+
+describe("Setup: paste step guidance", () => {
+  it("lists the recognised places from the exported data, with the outside note", () => {
+    open();
+    const panel = screen.getByTestId("coverage-panel");
+    for (const place of ["Delhi", "Ambala", "Mandi", "Naggar", "Keylong"])
+      expect(panel).toHaveTextContent(place);
+    expect(panel).toHaveTextContent("Delhi → Manali → Atal Tunnel → Lahaul");
+    expect(panel).toHaveTextContent(
+      "Places outside this list are kept in your plan but not watched.",
+    );
+  });
+
+  it("fills the box from either example", () => {
+    open();
+    const box = screen.getByLabelText(/your plan/i) as HTMLTextAreaElement;
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /use this example: partly off the corridor/i,
+      }),
+    );
+    expect(box.value).toMatch(/28–29 Dec stay in Manali/);
+    expect(box.value.split("\n")).toHaveLength(5); // one line per day
+    fireEvent.click(
+      screen.getByRole("button", { name: /use this example: the demo trip/i }),
+    );
+    expect(box.value).toMatch(/Dec 26 drive Delhi to Manali/);
+  });
+
+  it("shows the covered places on the not-covered card", async () => {
+    await readItinerary(new NotCoveredError("nope", ["Gwalior"]));
+    const card = await screen.findByTestId("not-covered");
+    expect(card).toHaveTextContent("Places we do watch");
+    expect(card).toHaveTextContent("Chandigarh");
+  });
+});
+
+describe("Setup: review step roads and banner", () => {
+  const mixed: ParsedItinerary = {
+    label: "Himachal",
+    vehicle: "4x4",
+    coverage: "partial",
+    days: [
+      day("2026-12-26", ["KUL-MNL"]),
+      day("2026-12-29", [], { note: "Not on a monitored route" }),
+    ],
+  };
+  const chips = () =>
+    screen
+      .getAllByRole("button")
+      .filter(
+        (b) => b.hasAttribute("aria-pressed") && /→/.test(b.textContent!),
+      );
+
+  it("hides roads on an unmonitored day until they are added by hand", async () => {
+    await readItinerary(mixed);
+    await screen.findByText("Not on a monitored route");
+    expect(chips().map((c) => c.textContent)).toEqual(["Kullu → Manali"]);
+    fireEvent.click(screen.getByRole("button", { name: "Add roads manually" }));
+    expect(chips().length).toBe(1 + 8); // the monitored day's chip plus all eight
+  });
+
+  it("shows only selected roads on a monitored day, all on Edit roads", async () => {
+    await readItinerary(mixed);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit roads" }));
+    expect(chips().length).toBe(8);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(chips().length).toBe(1);
+  });
+
+  it("opens the covered-places sheet from the banner and closes it", async () => {
+    await readItinerary(mixed);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "See covered places" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: /where pahadi plan b watches/i,
+    });
+    expect(dialog).toHaveTextContent("Bhuntar");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("shortens a long parsed label", async () => {
+    await readItinerary({
+      ...mixed,
+      label:
+        "Delhi to Manali then a long Himachal circuit via Shimla, Kasol and Bir",
+      days: [
+        day("2026-12-26", ["KUL-MNL"], { places: ["Delhi", "Manali"] }),
+        day("2026-12-29", [], { places: ["Shimla"] }),
+      ],
+    });
+    expect(await screen.findByLabelText("Trip name")).toHaveValue(
+      "Delhi → Manali, 26 Dec – 29 Dec",
+    );
+  });
+});

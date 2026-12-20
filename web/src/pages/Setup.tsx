@@ -25,15 +25,82 @@ import {
   parseItinerary,
 } from "../api";
 import { DEMO_TRIP } from "../components/Shell";
+import {
+  CorridorGroups,
+  CoveragePanel,
+  CoverageSheet,
+} from "../components/Coverage";
 import Snow from "../components/Snow";
 import { Button, Card, Eyebrow, Skeleton } from "../components/ui";
-import { SEGMENTS, toggleSegment } from "../lib/corridor";
+import { toggleSegment } from "../lib/corridor";
 import { fmtDay, plural } from "../lib/format";
 import { toNewTrip } from "../lib/newTrip";
+import { shortenLabel, visibleSegments } from "../lib/review";
 import type { Coverage, EmailStatus, ParsedDay, Vehicle } from "../types";
 
 export const SAMPLE =
-  "Dec 26 drive Delhi to Manali, 27 Sissu snow day, 28 Solang, 29 back to Delhi";
+  "Dec 26 drive Delhi to Manali\nDec 27 Sissu snow day\nDec 28 Solang\nDec 29 back to Delhi";
+
+/** Examples in the guide: the demo trip, and one with a day off the corridor. */
+export const EXAMPLES = [
+  { title: "The demo trip", text: SAMPLE },
+  {
+    title: "Partly off the corridor",
+    text: "26 Dec drive Delhi to Manali\n27 Dec day trip to Sissu\n28–29 Dec stay in Manali\n30 Dec Manali to Shimla\n31 Dec stay in Shimla",
+  },
+];
+
+const RULES = [
+  "One line per day, starting with the date (“26 Dec” or “2026-12-26”).",
+  "Say where you go: “drive Delhi to Manali”, “day trip to Sissu”, “stay in Manali”.",
+  "Use place names from the list. For a multi-day stay: “28–29 Dec stay in Manali”.",
+  "Plains legs (Gwalior → Delhi) are fine. They show as not watched.",
+];
+
+function Guide({ onUse }: { onUse: (text: string) => void }) {
+  return (
+    <Card className="mt-4 p-5" data-testid="guide">
+      <h2 className="text-[15px] font-semibold tracking-tight">
+        How to write your itinerary
+      </h2>
+      <ul className="mt-3 space-y-1.5 text-[13px] leading-snug text-snow/90">
+        {RULES.map((rule) => (
+          <li key={rule} className="flex gap-2">
+            <Check
+              size={13}
+              strokeWidth={3}
+              className="mt-0.5 shrink-0 text-glacier"
+              aria-hidden="true"
+            />
+            {rule}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        {EXAMPLES.map((ex) => (
+          <div
+            key={ex.title}
+            className="flex flex-col rounded-control border border-line bg-night/50 p-3"
+          >
+            <p className="text-[12px] font-medium text-muted">{ex.title}</p>
+            <pre className="mt-1.5 flex-1 whitespace-pre-wrap font-mono text-[12px] leading-relaxed text-snow/90">
+              {ex.text}
+            </pre>
+            <Button
+              variant="secondary"
+              className="mt-3 self-start"
+              onClick={() => onUse(ex.text)}
+              aria-label={`Use this example: ${ex.title}`}
+            >
+              <ClipboardPaste size={14} aria-hidden="true" />
+              Use this example
+            </Button>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
 
 const MAX_DAYS = 30;
 const STEPS = ["Paste", "Review", "Watch"] as const;
@@ -144,6 +211,12 @@ function NotCovered({
               ))}
             </p>
           )}
+          <div className="mt-5 border-t border-line pt-4">
+            <p className="mb-3 text-[12px] font-medium text-muted">
+              Places we do watch
+            </p>
+            <CorridorGroups mapped={false} />
+          </div>
           <div className="mt-5 flex flex-wrap gap-2">
             <Button onClick={onDemo}>
               <Radar size={15} aria-hidden="true" />
@@ -256,6 +329,9 @@ export default function Setup() {
   const [parsing, setParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [notCovered, setNotCovered] = useState<NotCoveredError | null>(null);
+  // Days whose full road list is open ("Edit roads" / "Add roads manually"), by index.
+  const [opened, setOpened] = useState<Set<number>>(new Set());
+  const [sheet, setSheet] = useState(false);
   const [coverage, setCoverage] = useState<Coverage>("full");
   // The last answer, tagged with the address it was for: a stale answer never shows.
   const [checked, setChecked] = useState<{
@@ -282,7 +358,8 @@ export default function Setup() {
       const result = await parseItinerary(text);
       setCoverage(result.coverage ?? "full");
       setDays(result.days);
-      setTripLabel(result.label);
+      setOpened(new Set());
+      setTripLabel(shortenLabel(result.label, result.days));
       setVehicle(result.vehicle ?? "2wd");
       setVehicleKnown(result.vehicle !== null);
       setStep(1);
@@ -369,70 +446,81 @@ export default function Setup() {
 
         <AnimatePresence mode="wait">
           {step === 0 && (
-            <motion.div key="paste" {...slide}>
-              <Card className="p-6">
-                <label htmlFor="itinerary" className={label}>
-                  Your plan, in your own words. Dates and places in any format.
-                </label>
-                <textarea
-                  id="itinerary"
-                  value={text}
-                  maxLength={4000}
-                  placeholder={SAMPLE}
-                  onChange={(e) => setText(e.target.value)}
-                  className={`${field} h-40 resize-y py-3 leading-relaxed`}
-                />
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                  <Button variant="ghost" onClick={() => setText(SAMPLE)}>
-                    <ClipboardPaste size={15} aria-hidden="true" />
-                    Use example itinerary
-                  </Button>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-[12px] text-muted tabular">
-                      {text.length} / 4000
-                    </span>
-                    <Button
-                      onClick={() => void parse()}
-                      disabled={parsing || !text.trim()}
-                    >
-                      {parsing ? (
-                        <LoaderCircle
-                          size={15}
-                          className="motion-safe:animate-spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Radar size={15} aria-hidden="true" />
-                      )}
-                      {parsing ? "Reading your plan…" : "Read itinerary"}
+            <motion.div
+              key="paste"
+              {...slide}
+              className="grid gap-5 lg:grid-cols-[1fr_360px] lg:items-start"
+            >
+              <div className="min-w-0">
+                <Card className="p-6">
+                  <label htmlFor="itinerary" className={label}>
+                    Your plan, in your own words. Dates and places in any
+                    format.
+                  </label>
+                  <textarea
+                    id="itinerary"
+                    value={text}
+                    maxLength={4000}
+                    placeholder={SAMPLE}
+                    onChange={(e) => setText(e.target.value)}
+                    className={`${field} h-40 resize-y py-3 leading-relaxed`}
+                  />
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    <Button variant="ghost" onClick={() => setText(SAMPLE)}>
+                      <ClipboardPaste size={15} aria-hidden="true" />
+                      Use example itinerary
                     </Button>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-[12px] text-muted tabular">
+                        {text.length} / 4000
+                      </span>
+                      <Button
+                        onClick={() => void parse()}
+                        disabled={parsing || !text.trim()}
+                      >
+                        {parsing ? (
+                          <LoaderCircle
+                            size={15}
+                            className="motion-safe:animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Radar size={15} aria-hidden="true" />
+                        )}
+                        {parsing ? "Reading your plan…" : "Read itinerary"}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-                {parseError && (
-                  <div className="mt-4">
-                    <ErrorNote>{parseError}</ErrorNote>
+                  {parseError && (
+                    <div className="mt-4">
+                      <ErrorNote>{parseError}</ErrorNote>
+                    </div>
+                  )}
+                </Card>
+                {notCovered && (
+                  <NotCovered
+                    message={notCovered.message}
+                    places={notCovered.places}
+                    onEdit={() => setNotCovered(null)}
+                    onDemo={() => navigate(`/trip/${DEMO_TRIP}`)}
+                  />
+                )}
+                {parsing && (
+                  <div className="mt-4 space-y-3" aria-hidden="true">
+                    {[0, 1, 2].map((i) => (
+                      <Skeleton key={i} className="h-16 w-full" />
+                    ))}
                   </div>
                 )}
-              </Card>
-              {notCovered && (
-                <NotCovered
-                  message={notCovered.message}
-                  places={notCovered.places}
-                  onEdit={() => setNotCovered(null)}
-                  onDemo={() => navigate(`/trip/${DEMO_TRIP}`)}
-                />
-              )}
-              {parsing && (
-                <div className="mt-4 space-y-3" aria-hidden="true">
-                  {[0, 1, 2].map((i) => (
-                    <Skeleton key={i} className="h-16 w-full" />
-                  ))}
-                </div>
-              )}
-              <p className="mt-5 text-[13px] text-muted">
-                Nothing is saved until the last step. Our model only proposes
-                days: you check every one.
-              </p>
+                <p className="mt-5 text-[13px] text-muted">
+                  Nothing is saved until the last step. Our model only proposes
+                  days: you check every one.
+                </p>
+                <Guide onUse={setText} />
+              </div>
+              <div>
+                <CoveragePanel />
+              </div>
             </motion.div>
           )}
 
@@ -459,7 +547,14 @@ export default function Setup() {
                         "day",
                       )}{" "}
                       of {days.length} are on the monitored corridor. The rest
-                      are kept in your plan, greyed out, and aren’t watched.
+                      are kept in your plan, greyed out, and aren’t watched.{" "}
+                      <button
+                        type="button"
+                        onClick={() => setSheet(true)}
+                        className="font-medium text-glacier underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-glacier"
+                      >
+                        See covered places
+                      </button>
                     </span>
                   </p>
                 )}
@@ -499,25 +594,54 @@ export default function Setup() {
                       <Button
                         variant="ghost"
                         className="!px-2.5"
-                        onClick={() =>
-                          setDays((cur) => cur.filter((_, j) => j !== i))
-                        }
+                        onClick={() => {
+                          setDays((cur) => cur.filter((_, j) => j !== i));
+                          setOpened(
+                            (cur) =>
+                              new Set(
+                                [...cur]
+                                  .filter((j) => j !== i)
+                                  .map((j) => (j > i ? j - 1 : j)),
+                              ),
+                          );
+                        }}
                         aria-label={`Remove day ${i + 1}`}
                       >
                         <Trash2 size={16} aria-hidden="true" />
                       </Button>
                     </div>
                     <fieldset className="mt-3">
-                      <legend className="mb-2 text-[12px] font-medium text-muted">
-                        Roads driven this day
+                      <legend className="sr-only">Roads driven this day</legend>
+                      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span className="text-[12px] font-medium text-muted">
+                          Roads driven this day
+                        </span>
                         {day.segment_ids.length === 0 && (
-                          <span className="ml-2 font-normal text-watch">
+                          <span className="text-[12px] text-watch">
                             {day.note || "Not on a monitored route"}
                           </span>
                         )}
-                      </legend>
+                        <button
+                          type="button"
+                          aria-expanded={opened.has(i)}
+                          onClick={() =>
+                            setOpened((cur) => {
+                              const next = new Set(cur);
+                              if (!next.delete(i)) next.add(i);
+                              return next;
+                            })
+                          }
+                          className="ml-auto rounded-md text-[12px] font-medium text-glacier underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-glacier"
+                        >
+                          {opened.has(i)
+                            ? "Done"
+                            : day.segment_ids.length === 0
+                              ? "Add roads manually"
+                              : "Edit roads"}
+                        </button>
+                      </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {SEGMENTS.map((seg) => {
+                        {visibleSegments(day, opened.has(i)).map((seg) => {
                           const on = day.segment_ids.includes(seg.id);
                           return (
                             <button
@@ -769,6 +893,7 @@ export default function Setup() {
           )}
         </AnimatePresence>
       </div>
+      {sheet && <CoverageSheet onClose={() => setSheet(false)} />}
     </>
   );
 }

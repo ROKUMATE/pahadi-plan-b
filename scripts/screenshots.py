@@ -17,7 +17,14 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-SAMPLE = "Dec 26 drive Delhi to Manali, 27 Sissu snow day, 28 Solang, 29 back to Delhi"
+SAMPLE = "Dec 26 drive Delhi to Manali\nDec 27 Sissu snow day\nDec 28 Solang\nDec 29 back to Delhi"
+PARTIAL = (
+    "26 Dec drive Delhi to Manali\n27 Dec day trip to Sissu\n28-29 Dec stay in Manali\n"
+    "30 Dec Manali to Shimla\n31 Dec stay in Shimla"
+)
+NOT_COVERED = (
+    "20 Dec Gwalior to Dehradun\n21 Dec Dehradun to Mussoorie\n23 Dec Mussoorie to Gwalior"
+)
 OLD = ["01-setup.png", "02-dashboard-before-replay.png", "03-dashboard-after-replay.png"]
 
 
@@ -68,6 +75,20 @@ def main() -> int:
             shot("04b-setup-armed.png")
             page.wait_for_url("**/trip/*", timeout=15_000)
             print("created", page.url.rsplit("/", 1)[-1])
+
+        # A partly covered plan (days off the corridor greyed out) and one that is not covered.
+        page.goto(f"{base}/new", wait_until="networkidle")
+        page.get_by_label("Your plan, in your own words").fill(PARTIAL)
+        page.get_by_role("button", name="Read itinerary").click()
+        page.wait_for_selector("text=Check what we understood", timeout=60_000)
+        page.wait_for_timeout(600)
+        shot("09-setup-partial.png")
+        page.goto(f"{base}/new", wait_until="networkidle")
+        page.get_by_label("Your plan, in your own words").fill(NOT_COVERED)
+        page.get_by_role("button", name="Read itinerary").click()
+        page.wait_for_selector("text=This route isn’t covered yet", timeout=60_000)
+        page.wait_for_timeout(600)
+        shot("10-setup-not-covered.png")
 
         page.goto(f"{base}/trip/{args.trip}", wait_until="networkidle")
         page.wait_for_timeout(2000)  # map tiles

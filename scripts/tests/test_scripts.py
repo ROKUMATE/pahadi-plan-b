@@ -43,3 +43,35 @@ def test_demo_reset_signal_window_is_the_last_24_hours():
     lo, hi = demo_reset.signal_range(datetime(2026, 12, 20, 9, 30, tzinfo=UTC))
     assert lo == "SIG#2026-12-19T09:30:00Z#" and hi == "SIG#9"
     assert lo < "SIG#2026-12-20T00:00:00Z#abc" < hi
+
+
+def test_coverage_data_groups_recognised_places_by_stretch():
+    import export_web_data as ex
+
+    from shared.corridor import SEGMENTS
+
+    (corridor,) = ex.coverage_data()
+    assert [s["id"] for s in corridor["stretches"]] == [s["id"] for s in SEGMENTS]
+    places = corridor["places"]
+    assert places[0] == "Delhi" and places[-1] == "Keylong"
+    assert len(places) == len({p.casefold() for p in places})  # each place once
+    for wanted in (
+        "Ambala",
+        "Chandigarh",
+        "Bilaspur",
+        "Bhuntar",
+        "Naggar",
+        "Solang",
+        "Atal Tunnel",
+    ):
+        assert wanted in places
+    assert "NH44" not in places and "Solang Nala" not in places  # not places / duplicates
+    # every alias in the corridor is recognised (or is a road number or a longer form)
+    flat = {p.casefold() for p in places}
+    for seg in SEGMENTS:
+        for alias in seg["aliases"]:
+            assert (
+                alias.casefold() in flat
+                or alias.startswith(("NH",))
+                or any(alias.casefold().startswith(p + " ") for p in flat)
+            )

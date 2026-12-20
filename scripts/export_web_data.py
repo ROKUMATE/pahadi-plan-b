@@ -2,6 +2,8 @@
 """Write the data files the web app is built from, so it can't drift from the Python code:
 
 * web/src/data/corridor.json: segment ids, names and map points (shared/corridor.py)
+* web/src/data/coverage.json: the corridors we watch and the places recognised on each stretch,
+  derived from the segment names and aliases (the "Where we watch" panel)
 * web/public/mock/*.json: API responses for mock mode (no VITE_API_URL), built from
   shared/fixtures and validated with the same pydantic models the API uses.
 
@@ -10,6 +12,7 @@
 """
 
 import json
+import re
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -100,6 +103,7 @@ def build() -> dict[Path, Any]:
         Path("src/data/corridor.json"): [
             {"id": s["id"], "name": s["name"], "points": s["points"]} for s in SEGMENTS
         ],
+        Path("src/data/coverage.json"): coverage_data(),
         Path("public/mock/trip.json"): {
             "trip": dump(trip),
             "days": [dump(d) for d in days],
@@ -129,6 +133,57 @@ def build() -> dict[Path, Any]:
         },
     }
     return {path: json.loads(render(data)) for path, data in files.items()}  # tuples -> lists
+
+
+# One entry per corridor the product watches. Today every segment is one corridor; a second one
+# is a new entry here (with its own segment ids) and the web shows it as another group.
+CORRIDORS = [
+    {"id": "delhi-lahaul", "name": "Delhi → Manali → Atal Tunnel → Lahaul", "segments": None}
+]
+
+
+def _ends(name: str) -> tuple[str, str]:
+    """ "Atal Tunnel (N) → Sissu" -> ("Atal Tunnel", "Sissu")."""
+    start, end = (re.sub(r"\s*\([^)]*\)", "", p).strip() for p in name.split("→"))
+    return start, end
+
+
+def coverage_data() -> list[dict]:
+    """The recognised places per stretch, in driving order, each place listed once.
+
+    A stretch lists its start, its aliases (towns and villages on the way) and its end. A name
+    already listed, or one that only extends a listed name ("Solang Nala" after "Solang"), is
+    skipped, and so are road numbers like NH44.
+    """
+    out = []
+    for corridor in CORRIDORS:
+        wanted = corridor["segments"]
+        stretches, seen = [], []
+
+        for seg in SEGMENTS:
+            if wanted is not None and seg["id"] not in wanted:
+                continue
+            start, end = _ends(seg["name"])
+            names = [start, *seg["aliases"], end]
+            places = []
+            for place in [n for n in names if n.casefold() != end.casefold()] + [end]:
+                low = place.casefold()
+                if re.fullmatch(r"NH\d+", place) or any(
+                    low == s or low.startswith(s + " ") for s in seen
+                ):
+                    continue
+                seen.append(place.casefold())
+                places.append(place)
+            stretches.append({"id": seg["id"], "name": seg["name"], "places": places})
+        out.append(
+            {
+                "id": corridor["id"],
+                "name": corridor["name"],
+                "stretches": stretches,
+                "places": [p for s in stretches for p in s["places"]],
+            }
+        )
+    return out
 
 
 def render(data: Any) -> str:

@@ -1,0 +1,78 @@
+[
+  {
+    "id": "delhi-lahaul",
+    "name": "Delhi → Manali → Atal Tunnel → Lahaul",
+    "stretches": [
+      {
+        "id": "DEL-CHD",
+        "name": "Delhi → Chandigarh",
+        "places": ["Delhi", "Ambala", "Panipat", "Chandigarh"]
+      },
+      {
+        "id": "CHD-MANDI",
+        "name": "Chandigarh → Mandi",
+        "places": ["Kiratpur", "Swarghat", "Bilaspur", "Mandi"]
+      },
+      {
+        "id": "MANDI-KUL",
+        "name": "Mandi → Kullu",
+        "places": ["Pandoh", "Aut", "Bhuntar", "Kullu"]
+      },
+      {
+        "id": "KUL-MNL",
+        "name": "Kullu → Manali",
+        "places": ["Patlikuhal", "Naggar", "Manali"]
+      },
+      {
+        "id": "MNL-SOL",
+        "name": "Manali → Solang Nala",
+        "places": ["Solang", "Palchan"]
+      },
+      {
+        "id": "SOL-ATS",
+        "name": "Solang → Atal Tunnel (S)",
+        "places": ["Dhundhi", "South Portal", "Marhi", "Atal Tunnel"]
+      },
+      {
+        "id": "ATN-SIS",
+        "name": "Atal Tunnel (N) → Sissu",
+        "places": ["North Portal", "Lahaul", "Sissu"]
+      },
+      {
+        "id": "SIS-KEY",
+        "name": "Sissu → Keylong",
+        "places": ["Tandi", "Gramphu", "Koksar", "Keylong"]
+      }
+    ],
+    "places": [
+      "Delhi",
+      "Ambala",
+      "Panipat",
+      "Chandigarh",
+      "Kiratpur",
+      "Swarghat",
+      "Bilaspur",
+      "Mandi",
+      "Pandoh",
+      "Aut",
+      "Bhuntar",
+      "Kullu",
+      "Patlikuhal",
+      "Naggar",
+      "Manali",
+      "Solang",
+      "Palchan",
+      "Dhundhi",
+      "South Portal",
+      "Marhi",
+      "Atal Tunnel",
+      "North Portal",
+      "Lahaul",
+      "Sissu",
+      "Tandi",
+      "Gramphu",
+      "Koksar",
+      "Keylong"
+    ]
+  }
+]

@@ -1,3 +1,4 @@
+import { CorridorGroups, OUTSIDE_NOTE } from "../components/Coverage";
 import { ArrowRight, Brain, Check, Radar, Send } from "lucide-react";
 import { motion } from "motion/react";
 import AlertCard from "../components/AlertCard";
@@ -180,6 +181,25 @@ export default function Home() {
             </li>
           ))}
         </ol>
+      </section>
+
+      <section
+        className="relative mx-auto max-w-[1280px] px-5 pb-20"
+        aria-labelledby="routes-h"
+      >
+        <Eyebrow>Covered routes</Eyebrow>
+        <h2
+          id="routes-h"
+          className="mt-3 text-[28px] font-semibold tracking-[-0.02em]"
+        >
+          Where Pahadi Plan B watches today.
+        </h2>
+        <Card className="mt-6 p-6">
+          <CorridorGroups wide />
+          <p className="mt-5 border-t border-line pt-3 text-[13px] text-muted">
+            {OUTSIDE_NOTE}
+          </p>
+        </Card>
       </section>
 
       <section
