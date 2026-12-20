@@ -316,3 +316,10 @@ def test_single_place_does_not_invent_a_drive_from_nowhere():
     parsed = parse_itinerary(FakeBedrock(reply), text, TODAY)
     # Delhi alone has no road into it, and Mandi (the far end) is never named: nothing monitored
     assert parsed.days[1].segment_ids == [] and parsed.coverage == "partial"
+
+
+def test_prompt_asks_for_every_day_and_dateless_labels():
+    from api.parse import SYSTEM
+
+    assert "Output EVERY day" in SYSTEM and "one entry per date" in SYSTEM
+    assert "26-29 Dec" not in SYSTEM  # a dated example leaked into labels of other trips
