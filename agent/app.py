@@ -14,6 +14,7 @@ default "true"), TELEGRAM_BOT_TOKEN / DEMO_CHAT_ID / DEMO_HOTEL_EMAIL for demos.
 import argparse
 import logging
 import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -24,7 +25,23 @@ from agent.notify import TelegramNotifier, make_notifier
 from shared.schemas import AgentPayload
 from shared.store import LOCAL_DIR, DynamoStore, LocalStore
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger(
+    "agent.app"
+)  # not __name__: under `python -m agent.app` that is __main__
+
+
+def _log_to_stdout() -> None:
+    """Send INFO from the ``agent`` loggers to stdout, which AgentCore ships to CloudWatch.
+    The runtime only configures its own logger, so without this our INFO lines are dropped."""
+    agent_logger = logging.getLogger("agent")
+    if agent_logger.handlers:
+        return
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    agent_logger.addHandler(handler)
+    agent_logger.setLevel(logging.INFO)
+    agent_logger.propagate = False
+
 
 app = BedrockAgentCoreApp()
 
@@ -63,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--demo-dates", action="store_true", help="shift the trip to start today")
     args = parser.parse_args(argv)
     if not args.local:
+        _log_to_stdout()
         app.run()
         return 0
     if args.payload is None:
